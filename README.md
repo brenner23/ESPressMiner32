@@ -1,6 +1,10 @@
-# ☕ ESPressMiner32
+# ☕ ESPressMiner32 Plus
 
 🇬🇧 **English** · 🇩🇪 [Deutsch](README.de.md)
+
+**Plus = the display edition** of [ESPressMiner32](https://github.com/brenner23/ESPressMiner32) for the **NM-TV 1.54"** and the
+**CYD** (ESP32-2432S028): same miner core and hashrate, plus dashboard, clock page and **picture pages** – show your own
+pictures (cats, holiday, status pages) from any web server, with a ready-made [picture folder](tools/picture-folder/) script.
 
 A Bitcoin Stratum (V1) miner for the **classic ESP32**. It drives the **SHA-256 hardware accelerator**
 through direct register access with a pipeline: the data for the next block is written while the engine
@@ -11,7 +15,7 @@ Measured on ESP32-D0WD-V3 @ 240 MHz: **~1034 kH/s (over 1 MH/s)** (hardware ~100
 Night run 9.6 h: average **1033.7 kH/s**, never below 1032, **0 restarts, 851/851 shares accepted, 2 calculation errors**.
 **Verified at the pool**, not just displayed: 1045 ±39 kH/s arrived over 8 full hours of that night.
 
-🔗 **Project page:** https://github.com/brenner23/ESPressMiner32
+🔗 **Project page:** https://github.com/brenner23/ESPressMiner32-Plus · miner without display: https://github.com/brenner23/ESPressMiner32
 
 > ⚠️ **Hobby project.** Realistically an ESP32 will never find a Bitcoin block. This is about learning,
 > tinkering and pushing the hardware to its limit. Great for solo pools, lottery mining or your own test pool.
