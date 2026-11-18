@@ -132,8 +132,26 @@ Same miner, same hash loops (**same ~1034 kH/s, no extra loop errors**), plus a 
 
 ### Picture pages: how to provide a picture
 The miner does not decode PNG/JPG (no room next to the hash loops) – it streams **raw pixels** straight to the display:
-RGB565 big-endian, rows top to bottom, **240×240 = 115 200 bytes** (NM-TV, CYD portrait, CYD landscape with side margins)
-or **320×240 = 153 600 bytes** (CYD landscape, full screen). Any other size is refused with a plain-text error.
+RGB565 big-endian, rows top to bottom, **240×240 = 115 200 bytes** (NM-TV, CYD portrait, CYD landscape with side margins),
+**320×240 = 153 600 bytes** (CYD landscape, full screen) or **240×320** (CYD portrait, full screen, since d15).
+Any other size is refused with a plain-text error.
+
+**Easiest: the picture folder** ([tools/picture-folder/](tools/picture-folder/)) – for any web server with PHP + GD
+(Raspberry Pi, NAS, web space). Copy `rgb565.php` and `index.php` into a folder on the server, create sub-folders and drop
+JPG/PNG/GIF files in (cats, holiday …). **One script for any number of folders**, every request shows a random picture:
+
+| URL | Result |
+|---|---|
+| `…/rgb565.php?cats` | random picture from `cats/`, 240×240, whole picture with black bars |
+| `…/rgb565.php?cats&cyd=1` | 320×240, CYD landscape full screen |
+| `…/rgb565.php?cats&R=H` | 240×320, CYD portrait full screen (d15+) |
+| `…&Z=1` · `…&rot=90` | zoom to fill (crop) · turn 90/180/270° first |
+| `…&img=tom.jpg` · `…&png=1` | always this picture · PNG preview for the browser |
+
+Open the folder in the browser (`…/index.php`): it lists every picture folder with preview, picture count and the URL to
+copy, plus all switches.
+
+**Without PHP:**
 
 1. **Convert** a photo with [tools/img2rgb565.py](tools/img2rgb565.py) (needs `pip install pillow`):
    ```

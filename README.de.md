@@ -122,8 +122,26 @@ Dashboard auf zwei günstigen Boards:
 
 ### Bildseiten: so kommt ein Bild auf den Miner
 Der Miner entpackt kein PNG/JPG (kein Platz neben den Hash-Schleifen), er schiebt **rohe Pixel** direkt aufs Display:
-RGB565 Big-Endian, Zeile für Zeile, **240×240 = 115 200 Byte** (NM-TV, CYD hochkant, CYD quer mit Rand) oder
-**320×240 = 153 600 Byte** (CYD quer, Vollbild). Andere Größen werden mit Klartext-Fehler abgelehnt.
+RGB565 Big-Endian, Zeile für Zeile, **240×240 = 115 200 Byte** (NM-TV, CYD hochkant, CYD quer mit Rand),
+**320×240 = 153 600 Byte** (CYD quer, Vollbild) oder **240×320** (CYD hochkant, Vollbild, ab d15).
+Andere Größen werden mit Klartext-Fehler abgelehnt.
+
+**Am einfachsten: der Bilderordner** ([tools/picture-folder/](tools/picture-folder/)) – für jeden Webserver mit PHP + GD
+(Raspberry Pi, NAS, Webspace). `rgb565.php` und `index.php` in einen Ordner auf dem Server kopieren, Unterordner anlegen und
+JPG/PNG/GIF hineinlegen (Katzen, Urlaub …). **Ein Skript für beliebig viele Ordner**, jeder Abruf zeigt ein zufälliges Bild:
+
+| URL | Ergebnis |
+|---|---|
+| `…/rgb565.php?katzen` | Zufallsbild aus `katzen/`, 240×240, ganzes Bild mit schwarzen Balken |
+| `…/rgb565.php?katzen&cyd=1` | 320×240, CYD quer Vollbild |
+| `…/rgb565.php?katzen&R=H` | 240×320, CYD hochkant Vollbild (ab d15) |
+| `…&Z=1` · `…&rot=90` | formatfüllend zoomen (Rand ab) · vorher 90/180/270° drehen |
+| `…&img=tom.jpg` · `…&png=1` | immer dieses Bild · PNG-Vorschau für den Browser |
+
+Den Ordner im Browser öffnen (`…/index.php`): Er listet alle Bilderordner mit Vorschau, Bildanzahl und URL zum Kopieren,
+dazu alle Schalter.
+
+**Ohne PHP:**
 
 1. **Umwandeln** mit [tools/img2rgb565.py](tools/img2rgb565.py) (braucht `pip install pillow`):
    ```

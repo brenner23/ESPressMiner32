@@ -1068,19 +1068,21 @@ static bool pic_fetch(int idx)
         if (l.startsWith("content-type:") && l.indexOf("png") >= 0) png = true;
     }
     if (png) { c.stop(); pic_fail("Got PNG, need", "RAW: drop &png", "remove &png=1 from the URL"); return false; }
-    int w = 0;
+    int w = 0, rows = 240;
     if (len == 240 * 240 * 2) w = 240;
     else if (len == s_w * 240 * 2 && s_w > 240 && s_h == 240) w = s_w;     // CYD quer: volle Breite
-    if (!w && len == 320 * 240 * 2) { c.stop(); pic_fail("320px image but", "display portrait", "use cyd=0 in the URL"); return false; }
+    else if (len == 240 * 320 * 2 && s_w == 240 && s_h == 320) { w = 240; rows = 320; }   // d15: CYD hochkant Vollbild (R=H)
+    if (!w && len == 320 * 240 * 2) { c.stop(); pic_fail("Image too big", "for this display", "240x240 needed: drop cyd=1 / R=H"); return false; }
     if (!w) { c.stop(); pic_fail("Wrong image size", "need 240x240 RAW", String(len) + " bytes, expected 115200"); return false; }
-    const int16_t x0 = (s_w - w) / 2, y0 = (s_h - 240) / 2;
-    if (w == 240 && (s_w > 240 || s_h > 240) && s_picWide) { tft.fillScreen(PIC_BLACK); s_ovBoxN = 0; }   // Reste eines 320er-Bildes
-    if ((w != 240) != s_picWide) s_ovBoxN = 0;           // andere Bildart -> Kaesten liegen anders
-    s_picWide = (w != 240);
+    const int16_t x0 = (s_w - w) / 2, y0 = (s_h - rows) / 2;
+    const bool full = (w != 240 || rows != 240);         // Vollbild 320x240 / 240x320
+    if (!full && (s_w > 240 || s_h > 240) && s_picWide) { tft.fillScreen(PIC_BLACK); s_ovBoxN = 0; }   // Reste eines Vollbildes
+    if (full != s_picWide) s_ovBoxN = 0;                 // andere Bildart -> Kaesten liegen anders
+    s_picWide = full;
     const int ROW = w * 2;
     uint8_t row[320 * 2];
     const uint8_t page0 = s_cfg.page;
-    for (int y = 0; y < 240; y++) {
+    for (int y = 0; y < rows; y++) {
         int got = 0;
         const uint32_t t0 = millis();
         while (got < ROW && millis() - t0 < 5000) {
