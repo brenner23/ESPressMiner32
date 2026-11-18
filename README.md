@@ -126,6 +126,31 @@ Same miner, same hash loops (**same ~1034 kH/s, no extra loop errors**), plus a 
   uses the Wi-Fi the ESP32 had stored – no setup portal needed. The password never leaves the chip.
 - Fonts **Archivo Narrow Bold** and **DSEG7/DSEG14** (SIL Open Font License) are **included** – just build and flash, see [include/fonts/README.md](include/fonts/README.md).
 
+- **Flicker-free overlay** (since d12/d14): every box is drawn in RAM and sent to the display in one go; when the picture
+  reloads, the box areas are skipped, so the numbers stay put and only change when the value changes.
+- **Boot** (since d13): 8 s dashboard, then the page you left (clock / picture), a picture only if its URL still exists.
+
+### Picture pages: how to provide a picture
+The miner does not decode PNG/JPG (no room next to the hash loops) – it streams **raw pixels** straight to the display:
+RGB565 big-endian, rows top to bottom, **240×240 = 115 200 bytes** (NM-TV, CYD portrait, CYD landscape with side margins)
+or **320×240 = 153 600 bytes** (CYD landscape, full screen). Any other size is refused with a plain-text error.
+
+1. **Convert** a photo with [tools/img2rgb565.py](tools/img2rgb565.py) (needs `pip install pillow`):
+   ```
+   python tools/img2rgb565.py photo.jpg                  # 240x240, cropped to fill -> photo.rgb565
+   python tools/img2rgb565.py photo.jpg --fit --preview  # whole picture with black bars + PNG preview
+   python tools/img2rgb565.py photo.jpg --size 320x240   # full screen on a CYD in landscape
+   ```
+2. **Put it on any web server in your network** (http:// only, no https on the miner): a NAS, a Raspberry Pi with
+   Apache/nginx, Home Assistant's `www` folder … For a quick test, in the folder with the file:
+   `python -m http.server 8000`
+3. **Enter the URL** in the web UI, tab **Pictures**, e.g. `http://192.168.0.10:8000/photo.rgb565`, set the reload time
+   (10–3600 s) and switch the overlay on or off. Tap the display to reach the picture page.
+
+**Live pictures:** the URL may also be a script (PHP, Python, Node-RED …) that draws a status page, chart or camera
+snapshot on every request and answers with `Content-Type: application/octet-stream` and `Content-Length: 115200`
+(or 153600). The miner appends `?t=<millis>` (or `&t=`) against caches. Only the picture on screen is loaded.
+
 ## Project layout
 
 ```

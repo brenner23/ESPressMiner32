@@ -945,6 +945,11 @@ static String   s_picUrl[PIC_MAX];
 static uint16_t s_picSec = 60;
 static bool     s_picOv  = false;                      // Overlay kH/s + Bloecke oben auf den Bildern (User)
 static char     s_ovLast[48] = "";
+// d14 (User 18.11.): Kaesten, die gerade auf dem Bild stehen -> beim Neuladen des Bildes dort NICHT malen,
+// Zahl bleibt stehen und wird nur bei Aenderung neu geschrieben (keine Bewegung im Augenwinkel). 0 = keine gueltig.
+struct OvBox { int16_t x, y, w, h; };
+static OvBox    s_ovBox[4];
+static uint8_t  s_ovBoxN = 0;
 static uint32_t s_picNext = 0;
 static uint8_t  s_picRetries = 0;
 static bool     s_picWide = false;
@@ -1009,7 +1014,7 @@ static void pic_fail(const char* a, const char* b, const String& small)
     snprintf(s_picMsg, sizeof(s_picMsg), "%s %s (%s)", a, b, small.c_str());
     Serial.printf("[PIC] %s\n", s_picMsg);
     tft.fillScreen(PIC_BLACK);
-    s_ovLast[0] = 0;                                  // Overlay danach neu
+    s_ovLast[0] = 0; s_ovBoxN = 0;                    // Overlay danach neu
     const int16_t cx = s_w / 2, oy = (s_h - 240) / 2;
     put("Image error", &ArchivoNB14pt7b, cx - gfx_width("Image error", &ArchivoNB14pt7b) / 2, oy + 92, C_BAD);
     if (a && *a) put(a, &ArchivoNB12pt7b, cx - gfx_width(a, &ArchivoNB12pt7b) / 2, oy + 128, 0xFFFF);
@@ -1069,7 +1074,8 @@ static bool pic_fetch(int idx)
     if (!w && len == 320 * 240 * 2) { c.stop(); pic_fail("320px image but", "display portrait", "use cyd=0 in the URL"); return false; }
     if (!w) { c.stop(); pic_fail("Wrong image size", "need 240x240 RAW", String(len) + " bytes, expected 115200"); return false; }
     const int16_t x0 = (s_w - w) / 2, y0 = (s_h - 240) / 2;
-    if (w == 240 && (s_w > 240 || s_h > 240) && s_picWide) tft.fillScreen(PIC_BLACK);   // Reste eines 320er-Bildes
+    if (w == 240 && (s_w > 240 || s_h > 240) && s_picWide) { tft.fillScreen(PIC_BLACK); s_ovBoxN = 0; }   // Reste eines 320er-Bildes
+    if ((w != 240) != s_picWide) s_ovBoxN = 0;           // andere Bildart -> Kaesten liegen anders
     s_picWide = (w != 240);
     const int ROW = w * 2;
     uint8_t row[320 * 2];
@@ -1094,10 +1100,21 @@ static bool pic_fetch(int idx)
             pic_fail(a, b, "row " + String(y) + " " + hp.substring(0, 20) + " " + pic_retry());
             return false;
         }
-        tft.startWrite();
-        tft.setAddrWindow(x0, y0 + y, w, 1);
-        TFT_SPI.writeBytes(row, ROW);                    // Big-Endian Bytes direkt, wie MiniTV
-        tft.endWrite();
+        // d14: Kaesten an der linken/rechten Kante dieser Zeile auslassen (Zahl bleibt stehen)
+        int16_t sx = x0, ex = x0 + w;
+        const int16_t sy = y0 + y;
+        for (uint8_t i = 0; i < s_ovBoxN; i++) {
+            const OvBox& o = s_ovBox[i];
+            if (sy < o.y || sy >= o.y + o.h) continue;
+            if (o.x <= sx && o.x + o.w > sx) sx = o.x + o.w;
+            else if (o.x + o.w >= ex && o.x < ex) ex = o.x;
+        }
+        if (ex > sx) {
+            tft.startWrite();
+            tft.setAddrWindow(sx, sy, ex - sx, 1);
+            TFT_SPI.writeBytes(row + (sx - x0) * 2, (ex - sx) * 2);   // Big-Endian Bytes direkt, wie MiniTV
+            tft.endWrite();
+        }
         if (s_cfg.page != page0) { c.stop(); return false; }   // weitergetippt -> abbrechen
     }
     c.stop();
@@ -1110,6 +1127,7 @@ static void draw_pic_frame()
 {
     s_bootFull = false;
     tft.fillScreen(PIC_BLACK);
+    s_ovBoxN = 0;
     s_picWide = false;
     s_picNext = 0;                                       // sofort laden
 }
@@ -1126,6 +1144,7 @@ struct OvTxt { const char* s; const GFXfont* f; int16_t x, base; uint16_t col; }
 static void ov_push(int16_t x, int16_t y, int16_t w, int16_t h, const OvTxt* t, int n)
 {
     if (w <= 0 || h <= 0) return;
+    if (s_ovBoxN < 4) s_ovBox[s_ovBoxN++] = { x, y, w, h };      // d14: Bild-Neuladen spart diesen Bereich aus
     GFXcanvas16 cv(w, h);
     if (!cv.getBuffer()) {                              // kein Heap: alter Weg (mit kurzem Flackern)
         tft.fillRect(x, y, w, h, PIC_BLACK);
@@ -1161,6 +1180,7 @@ static bool pic_margins(bool force)
     snprintf(key, sizeof(key), "M%s|%s|%s|%s", h, b, t, d);
     if (!force && !strcmp(key, s_ovLast)) return true;
     strlcpy(s_ovLast, key, sizeof(s_ovLast));
+    s_ovBoxN = 0;
     const int16_t rx = s_w - mw, BH = 31, by = s_h - BH;           // vier Kaesten je 40x31, dazwischen bleibt schwarz
     OvTxt a[2];
     a[0] = margin_text(0, mw, 15, h, C_GREEN);                      // links oben: kH/s (ganz oben, User: keinen Platz verschwenden)
@@ -1189,6 +1209,7 @@ static void pic_overlay(bool force)
         snprintf(key, sizeof(key), "S%s|%s", h, b);
         if (!force && !strcmp(key, s_ovLast)) return;
         strlcpy(s_ovLast, key, sizeof(s_ovLast));
+        s_ovBoxN = 0;
         const int16_t wh = gfx_width(h, &DSEG7B9pt7b), wb = gfx_width(b, &DSEG7B9pt7b);
         OvTxt a = { h, &DSEG7B9pt7b, 3, 18, C_GREEN };
         ov_push(0, 0, wh + 6, 21, &a, 1);
@@ -1202,13 +1223,14 @@ static void pic_overlay(bool force)
     snprintf(key, sizeof(key), "%s|%s", h, b);
     if (!force && !strcmp(key, s_ovLast)) return;
     strlcpy(s_ovLast, key, sizeof(s_ovLast));
+    s_ovBoxN = 0;
     const int16_t wh = gfx_width(h, &DSEG7B12pt7b), wb = gfx_width(b, &DSEG7B12pt7b);
     OvTxt l[2] = { { h, &DSEG7B12pt7b, 6, 25, C_GREEN }, { "kH/s", &ArchivoNB8pt7b, (int16_t)(6 + wh + 4), 25, C_GREEN } };
     ov_push(0, 0, 116, 30, l, 2);                                  // eckig, ganz in der Ecke 0,0 (User); feste Breite
     // rechts: Kasten nur so breit wie die Zahl (User: "noch keine 5000 Bloecke"); schmaler -> Bild einmal neu laden
     static int16_t lastBw = 0;
     const int16_t bw = wb + 12;
-    if (bw < lastBw && !force) { s_picNext = 0; s_ovLast[0] = 0; lastBw = 0; return; }
+    if (bw < lastBw && !force) { s_picNext = 0; s_ovLast[0] = 0; s_ovBoxN = 0; lastBw = 0; return; }   // Bild ganz neu, dann Kaesten
     lastBw = bw;
     OvTxt r = { b, &DSEG7B12pt7b, (int16_t)(s_w - 6 - wb), 25, C_ACCENT };
     ov_push(s_w - bw, 0, bw, 30, &r, 1);                           // oben rechts buendig
@@ -1221,7 +1243,7 @@ static void pic_tick()
     if (idx < 0) { s_cfg.page = 0; s_redraw = true; return; }
     if (s_picNext && (int32_t)(millis() - s_picNext) < 0) return;
     s_picNext = millis() + (uint32_t)s_picSec * 1000UL;
-    if (pic_fetch(idx)) pic_overlay(true);                   // nach neuem Bild Kapseln neu drauf
+    if (pic_fetch(idx)) pic_overlay(s_ovBoxN == 0);          // d14: Kaesten ausgespart -> nur bei neuer Zahl neu
 }
 
 static void draw_page() { if (s_cfg.page == 1) draw_clock_frame(); else if (s_cfg.page >= 2) draw_pic_frame(); else draw_frame(); }
@@ -1399,7 +1421,7 @@ const char* display_cfg_set(JsonDocument& j)
         picsChanged = true;
     }
     if (j["picSec"].is<int>()) { s_picSec = constrain((int)j["picSec"], 10, 3600); picsChanged = true; }
-    if (j["picOv"].is<bool>()) { s_picOv = j["picOv"]; picsChanged = true; s_ovLast[0] = 0; }
+    if (j["picOv"].is<bool>()) { s_picOv = j["picOv"]; picsChanged = true; s_ovLast[0] = 0; s_ovBoxN = 0; }
     if (picsChanged) { pics_save(); s_picNext = 0; if (c.page >= 2 && pic_index_for_page(c.page) < 0) c.page = 0; }
     const bool redraw = c.design != s_cfg.design || c.page != s_cfg.page ||
                         c.ckRight != s_cfg.ckRight || c.ckBottom != s_cfg.ckBottom;

@@ -110,6 +110,36 @@ Dashboard auf zwei günstigen Boards:
   der Überhitzungsschutz erst ab 105 °C (Software-Miner pausiert) bzw. 115 °C (Mining gestoppt).
 - Schrift **Archivo Narrow Bold** (SIL Open Font License) **liegt bei** – einfach bauen und flashen, siehe [include/fonts/README.md](include/fonts/README.md).
 
+- **Bildseiten** (ab d11, Reiter **Pictures** in der Weboberfläche): bis zu 10 Bild-URLs, jede ist eine Seite beim Tippen
+  (Dashboard → Uhr → Bild 1 …). **Nur das Bild auf dem Schirm wird geladen** (alle N s, Standard 60) – kostet ~0,1–0,4 kH/s.
+  Optionale Einblendung: Hashrate + Blöcke oben in den Ecken (NM-TV), am CYD mit 240er-Bild Hashrate, Blöcke, Uhrzeit und
+  beste Difficulty im schwarzen Rand. Fehler im Klartext („Image error / Image not found (wrong URL?)“).
+- **Flackerfreie Einblendung** (ab d12/d14): jeder Kasten wird im RAM gemalt und in einem Rutsch geschickt; beim Neuladen
+  des Bildes werden die Kästen ausgespart – die Zahlen bleiben stehen und ändern sich nur bei neuem Wert.
+- **Start** (ab d13): 8 s Dashboard, dann die zuletzt gewählte Seite (Uhr/Bild), ein Bild nur, wenn die URL noch da ist.
+- **WLAN-Übernahme** (ab d11): nach einer anderen Firmware (MiniTV, NerdMiner …) nimmt der Miner das im ESP32 gespeicherte
+  WLAN – kein Einrichtungsportal nötig. Das Passwort verlässt den Chip nicht.
+
+### Bildseiten: so kommt ein Bild auf den Miner
+Der Miner entpackt kein PNG/JPG (kein Platz neben den Hash-Schleifen), er schiebt **rohe Pixel** direkt aufs Display:
+RGB565 Big-Endian, Zeile für Zeile, **240×240 = 115 200 Byte** (NM-TV, CYD hochkant, CYD quer mit Rand) oder
+**320×240 = 153 600 Byte** (CYD quer, Vollbild). Andere Größen werden mit Klartext-Fehler abgelehnt.
+
+1. **Umwandeln** mit [tools/img2rgb565.py](tools/img2rgb565.py) (braucht `pip install pillow`):
+   ```
+   python tools/img2rgb565.py foto.jpg                  # 240x240, zugeschnitten -> foto.rgb565
+   python tools/img2rgb565.py foto.jpg --fit --preview  # ganzes Bild mit schwarzen Balken + PNG-Vorschau
+   python tools/img2rgb565.py foto.jpg --size 320x240   # Vollbild am CYD quer
+   ```
+2. **Auf einen beliebigen Webserver im Heimnetz legen** (nur http://, kein https auf dem Miner): NAS, Raspberry Pi mit
+   Apache/nginx, `www`-Ordner von Home Assistant … Zum schnellen Test im Ordner mit der Datei: `python -m http.server 8000`
+3. **URL eintragen**: Weboberfläche, Reiter **Pictures**, z. B. `http://192.168.0.10:8000/foto.rgb565`, Ladezeit (10–3600 s)
+   wählen, Einblendung an/aus. Auf das Display tippen, bis die Bildseite kommt.
+
+**Live-Bilder:** Die URL darf auch ein Skript sein (PHP, Python, Node-RED …), das bei jedem Abruf eine Statusseite, Kurve
+oder ein Kamerabild malt und mit `Content-Type: application/octet-stream` und `Content-Length: 115200` (bzw. 153600)
+antwortet. Der Miner hängt `?t=<millis>` (bzw. `&t=`) gegen Caches an.
+
 ## Projektstruktur
 
 ```
