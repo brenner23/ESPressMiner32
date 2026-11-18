@@ -140,6 +140,12 @@ static void cfg_load()
 #endif
 }
 
+// d13 (User 18.11.): nach dem Start erst kurz Dashboard, dann die gemerkte Seite (Bild/Uhr), falls der Link noch da ist.
+// Solange das laeuft, bleibt im NVS die gemerkte Seite stehen (-1 = nichts offen).
+static const uint32_t BOOT_DASH_MS = 8000;
+static volatile int16_t s_bootPage = -1;
+static uint32_t s_bootAt = 0;
+
 static void cfg_save()
 {
     Preferences p;
@@ -152,7 +158,7 @@ static void cfg_save()
     p.putUShort("nTo", s_cfg.nightTo);
     p.putUChar("rot", s_cfg.rotation);
     p.putBool("autoLight", s_cfg.autoLight);
-    p.putUChar("page", s_cfg.page);
+    p.putUChar("page", s_bootPage >= 0 ? (uint8_t)s_bootPage : s_cfg.page);
     p.putUChar("ckR", s_cfg.ckRight);
     p.putUChar("ckB", s_cfg.ckBottom);
     p.putChar("tPin", s_cfg.touchPin);
@@ -831,7 +837,7 @@ static uint16_t s_calMin = 0;
 static char     s_calMsg[64] = "";
 
 static int pic_count();
-static void page_toggle() { s_cfg.page = (s_cfg.page + 1 >= 2 + pic_count()) ? 0 : s_cfg.page + 1; cfg_save(); s_redraw = true; }
+static void page_toggle() { s_bootPage = -1; s_cfg.page = (s_cfg.page + 1 >= 2 + pic_count()) ? 0 : s_cfg.page + 1; cfg_save(); s_redraw = true; }
 
 // Tasten/Touch: beim LOSLASSEN entscheiden (Regel des Users): kurz = Seite wechseln
 static void press_logic(bool down, uint32_t& since, uint32_t now)
@@ -1112,11 +1118,34 @@ static void draw_pic_frame()
 // Overlay (User 17.11.): Bilder sind statisch -> oben zwei dunkle Kapseln mit kH/s und Bloecken, wie auf der Uhr.
 // Eigener Hintergrund: bei neuer Zahl nur die Kapsel neu, das Bild darunter bleibt.
 // CYD quer + 240er-Bild: Werte in den schwarzen Rand links/rechts (je 40 px), groesste Schrift, die passt (User 17.11.)
-static void margin_text(int16_t x0, int16_t mw, int16_t base, const char* t, uint16_t col, bool small = false)
+// d12 (User 18.11.: erst schwarzes Rechteck, dann Zahl = Flackern): jeder Kasten wird im RAM fertig gemalt
+// (GFXcanvas16: Hintergrund + Texte) und in EINEM Adressfenster aufs Display geschoben - "in einem Wisch".
+// Groesster Kasten 116x30 = 7 KB Heap, nur kurz waehrend des Zeichnens.
+struct OvTxt { const char* s; const GFXfont* f; int16_t x, base; uint16_t col; };
+
+static void ov_push(int16_t x, int16_t y, int16_t w, int16_t h, const OvTxt* t, int n)
+{
+    if (w <= 0 || h <= 0) return;
+    GFXcanvas16 cv(w, h);
+    if (!cv.getBuffer()) {                              // kein Heap: alter Weg (mit kurzem Flackern)
+        tft.fillRect(x, y, w, h, PIC_BLACK);
+        for (int i = 0; i < n; i++) put(t[i].s, t[i].f, t[i].x, t[i].base, t[i].col);
+        return;
+    }
+    cv.fillScreen(PIC_BLACK);
+    cv.setTextWrap(false); cv.setTextSize(1);
+    for (int i = 0; i < n; i++) {
+        cv.setFont(t[i].f); cv.setTextColor(t[i].col);
+        cv.setCursor(t[i].x - x, t[i].base - y); cv.print(t[i].s);
+    }
+    tft.drawRGBBitmap(x, y, cv.getBuffer(), w, h);
+}
+
+static OvTxt margin_text(int16_t x0, int16_t mw, int16_t base, const char* t, uint16_t col, bool small = false)
 {
     // User: schmaler Streifen -> hoechstens 10 pt (Werte) bzw. 8 pt (Beschriftung)
     const GFXfont* f = small ? &ArchivoNB8pt7b : fit(t, mw - 4, { &ArchivoNB10pt7b, &ArchivoNB8pt7b });
-    put(t, f, x0 + (mw - gfx_width(t, f)) / 2, base, col);
+    return { t, f, (int16_t)(x0 + (mw - gfx_width(t, f)) / 2), base, col };
 }
 
 static bool pic_margins(bool force)
@@ -1132,17 +1161,20 @@ static bool pic_margins(bool force)
     snprintf(key, sizeof(key), "M%s|%s|%s|%s", h, b, t, d);
     if (!force && !strcmp(key, s_ovLast)) return true;
     strlcpy(s_ovLast, key, sizeof(s_ovLast));
-    const int16_t rx = s_w - mw;
-    tft.fillRect(0, 0, mw, s_h, PIC_BLACK);
-    tft.fillRect(rx, 0, mw, s_h, PIC_BLACK);
-    margin_text(0, mw, 15, h, C_GREEN);           // ganz oben anfangen (User: keinen Platz verschwenden)           // links oben: kH/s (waagerecht; senkrecht war quer schlechter, User 17.11.)
-    margin_text(0, mw, 27, "kH/s", C_GREEN, true);
-    margin_text(rx, mw, 15, b, C_ACCENT);         // rechts oben: Bloecke
-    margin_text(rx, mw, 27, "blocks", C_ACCENT, true);
-    margin_text(0, mw, s_h - 14, t, C_TEXT);      // ganz unten      // links unten: Uhrzeit
-    margin_text(0, mw, s_h - 2, "time", C_MUTED, true);
-    margin_text(rx, mw, s_h - 14, d, C_BLUE);     // rechts unten: beste Difficulty
-    margin_text(rx, mw, s_h - 2, "best", C_MUTED, true);
+    const int16_t rx = s_w - mw, BH = 31, by = s_h - BH;           // vier Kaesten je 40x31, dazwischen bleibt schwarz
+    OvTxt a[2];
+    a[0] = margin_text(0, mw, 15, h, C_GREEN);                      // links oben: kH/s (ganz oben, User: keinen Platz verschwenden)
+    a[1] = margin_text(0, mw, 27, "kH/s", C_GREEN, true);
+    ov_push(0, 0, mw, BH, a, 2);
+    a[0] = margin_text(rx, mw, 15, b, C_ACCENT);                    // rechts oben: Bloecke
+    a[1] = margin_text(rx, mw, 27, "blocks", C_ACCENT, true);
+    ov_push(rx, 0, mw, BH, a, 2);
+    a[0] = margin_text(0, mw, s_h - 14, t, C_TEXT);                 // links unten: Uhrzeit (ganz unten)
+    a[1] = margin_text(0, mw, s_h - 2, "time", C_MUTED, true);
+    ov_push(0, by, mw, BH, a, 2);
+    a[0] = margin_text(rx, mw, s_h - 14, d, C_BLUE);                // rechts unten: beste Difficulty
+    a[1] = margin_text(rx, mw, s_h - 2, "best", C_MUTED, true);
+    ov_push(rx, by, mw, BH, a, 2);
     return true;
 }
 
@@ -1158,10 +1190,10 @@ static void pic_overlay(bool force)
         if (!force && !strcmp(key, s_ovLast)) return;
         strlcpy(s_ovLast, key, sizeof(s_ovLast));
         const int16_t wh = gfx_width(h, &DSEG7B9pt7b), wb = gfx_width(b, &DSEG7B9pt7b);
-        tft.fillRect(0, 0, wh + 6, 21, PIC_BLACK);
-        put(h, &DSEG7B9pt7b, 3, 18, C_GREEN);
-        tft.fillRect(s_w - wb - 6, 0, wb + 6, 21, PIC_BLACK);
-        put(b, &DSEG7B9pt7b, s_w - wb - 3, 18, C_ACCENT);
+        OvTxt a = { h, &DSEG7B9pt7b, 3, 18, C_GREEN };
+        ov_push(0, 0, wh + 6, 21, &a, 1);
+        a = { b, &DSEG7B9pt7b, (int16_t)(s_w - wb - 3), 18, C_ACCENT };
+        ov_push(s_w - wb - 6, 0, wb + 6, 21, &a, 1);
         return;
     }
     char h[12], b[12], key[24];
@@ -1170,19 +1202,16 @@ static void pic_overlay(bool force)
     snprintf(key, sizeof(key), "%s|%s", h, b);
     if (!force && !strcmp(key, s_ovLast)) return;
     strlcpy(s_ovLast, key, sizeof(s_ovLast));
-    const int16_t wh = gfx_width(h, &DSEG7B12pt7b), wu = gfx_width("kH/s", &ArchivoNB8pt7b), wb = gfx_width(b, &DSEG7B12pt7b);
-    const int16_t lw = 8 + wh + 4 + wu + 8;
-    tft.fillRect(0, 0, 116, 30, PIC_BLACK);                       // eckig, ganz in der Ecke 0,0 (User); feste Breite
-    put(h, &DSEG7B12pt7b, 6, 25, C_GREEN);
-    put("kH/s", &ArchivoNB8pt7b, 6 + wh + 4, 25, C_GREEN);
-    (void)lw;
+    const int16_t wh = gfx_width(h, &DSEG7B12pt7b), wb = gfx_width(b, &DSEG7B12pt7b);
+    OvTxt l[2] = { { h, &DSEG7B12pt7b, 6, 25, C_GREEN }, { "kH/s", &ArchivoNB8pt7b, (int16_t)(6 + wh + 4), 25, C_GREEN } };
+    ov_push(0, 0, 116, 30, l, 2);                                  // eckig, ganz in der Ecke 0,0 (User); feste Breite
     // rechts: Kasten nur so breit wie die Zahl (User: "noch keine 5000 Bloecke"); schmaler -> Bild einmal neu laden
     static int16_t lastBw = 0;
     const int16_t bw = wb + 12;
     if (bw < lastBw && !force) { s_picNext = 0; s_ovLast[0] = 0; lastBw = 0; return; }
     lastBw = bw;
-    tft.fillRect(s_w - bw, 0, bw, 30, PIC_BLACK);                 // oben rechts buendig
-    put(b, &DSEG7B12pt7b, s_w - 6 - wb, 25, C_ACCENT);
+    OvTxt r = { b, &DSEG7B12pt7b, (int16_t)(s_w - 6 - wb), 25, C_ACCENT };
+    ov_push(s_w - bw, 0, bw, 30, &r, 1);                           // oben rechts buendig
 }
 
 static void pic_tick()
@@ -1214,7 +1243,7 @@ static void display_task(void*)
 #if defined(BOARD_CYD)
     pinMode(CYD_TOUCH_IRQ, INPUT);
 #endif
-    if (s_cfg.page >= 2 && pic_index_for_page(s_cfg.page) < 0) s_cfg.page = 0;
+    if (s_cfg.page) { s_bootPage = s_cfg.page; s_bootAt = millis(); s_cfg.page = 0; }   // erst Dashboard (d13)
     draw_page();
 
     uint32_t lastLog = millis(), lastUpd = 0;
@@ -1227,6 +1256,11 @@ static void display_task(void*)
             tft.setRotation(s_cfg.rotation);
             s_w = tft.width(); s_h = tft.height();
             s_redraw = true;
+        }
+        if (s_bootPage >= 0 && millis() - s_bootAt >= BOOT_DASH_MS) {     // Startumweg vorbei -> gemerkte Seite
+            const int16_t bp = s_bootPage; s_bootPage = -1;
+            if (bp >= 2 && pic_index_for_page(bp) < 0) Serial.println("[Display] saved picture page has no URL -> dashboard");
+            else { s_cfg.page = bp; s_redraw = true; }
         }
         if (s_redraw) { s_redraw = false; draw_page(); lastUpd = 0; }
         if (s_cfg.page >= 2) {                               // Bild-Seite: Bild + optional Overlay
@@ -1340,7 +1374,7 @@ const char* display_cfg_set(JsonDocument& j)
 #endif
     if (j["nightFrom"].is<const char*>() && !parse_hhmm(j["nightFrom"], c.nightFrom)) return "Night from: use HH:MM";
     if (j["nightTo"].is<const char*>()   && !parse_hhmm(j["nightTo"], c.nightTo))     return "Night to: use HH:MM";
-    if (j["page"].is<int>())     c.page     = constrain((int)j["page"], 0, 11);
+    if (j["page"].is<int>())     { c.page = constrain((int)j["page"], 0, 11); s_bootPage = -1; }   // Web-Wahl schlaegt Startumweg
     if (j["ckRight"].is<int>())  c.ckRight  = constrain((int)j["ckRight"], 0, 1);
     if (j["ckBottom"].is<int>()) c.ckBottom = constrain((int)j["ckBottom"], 0, 1);
 #if !defined(BOARD_CYD)
