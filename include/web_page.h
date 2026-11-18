@@ -183,6 +183,13 @@ border-radius:8px;padding:9px 10px;font-size:14px}
    <div class="fld"><label for="c_fw">Firmware file (.bin from PlatformIO: .pio/build/esp32dev/firmware.bin). Mining pauses during the upload, then the miner restarts.</label><input id="c_fw" type="file" accept=".bin"></div>
    <div style="text-align:center;margin-top:10px"><button type="button" class="swbtn" onclick="uploadFw()">&#11014; Upload &amp; install</button> <span class="msg" id="fwmsg"></span></div>
   </div>
+  <div class="sec" id="loginsec">
+   <div class="sec-h">Login (optional)</div>
+   <div class="fld"><label><input type="checkbox" id="lg_on" style="width:auto;margin:0 6px 0 0;vertical-align:middle">Ask for user + password for this page and the whole API (off by default). Forgot it? "Forgot login?" on the login page (code on the display), or hold the touch / BOOT 30 s. 90 s = factory reset.</label></div>
+   <div class="fld"><label for="lg_user">User</label><input id="lg_user" maxlength="32" autocomplete="username" placeholder="admin"></div>
+   <div class="fld"><label for="lg_pw">Password (empty = keep the old one)</label><input id="lg_pw" type="password" maxlength="64" autocomplete="new-password"></div>
+   <div style="text-align:center;margin-top:10px"><button type="button" class="swbtn" onclick="saveLogin()">&#128274; Save login</button> <button type="button" class="swbtn" onclick="delLogin()">&#10006; Delete login</button> <span class="msg" id="lgmsg"></span></div>
+  </div>
   <div class="sec">
    <div class="sec-h">Pool switching</div>
    <div class="fld"><label for="c_altmin">Alternate automatically every N minutes &nbsp;(0 = off, switch on failure only)</label><input id="c_altmin" type="number" min="0" max="1440" value="0"></div>
@@ -325,6 +332,20 @@ async function saveWifi2(){if(portal){$('w2msg').textContent='in the setup porta
  try{const r=await fetch('/api/wifi2',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wifiSsid2:$('c_ssid2').value.trim(),wifiPass2:$('c_wpass2').value})});
   $('w2msg').textContent=(r.ok?'✔ ':'')+await r.text()}catch(e){$('w2msg').textContent='failed'}}
 ['c_ssid2','c_wpass2'].forEach(i=>{const e=$(i);if(e)e.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();saveWifi2()}})});
+async function loadLogin(){try{const l=await(await fetch('/api/login')).json();$('lg_on').checked=!!l.on;$('lg_user').value=l.user||'admin'}catch(e){}}
+async function saveLogin(){const on=$('lg_on').checked;
+ if(on&&!confirm('Switch the login on?\nFrom now on the browser asks for user and password.'))return;
+ try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on:on,user:$('lg_user').value.trim(),pw:$('lg_pw').value})});
+ $('lgmsg').textContent=(r.ok?'✔ ':'')+await r.text();if(r.ok)$('lg_pw').value=''}catch(e){$('lgmsg').textContent='failed'}}
+async function delLogin(){if(!confirm('Delete user and password and switch the login off?'))return;
+ try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({delete:true})});
+ $('lgmsg').textContent=(r.ok?'\u2714 ':'')+await r.text();if(r.ok){$('lg_on').checked=false;$('lg_pw').value=''}}catch(e){$('lgmsg').textContent='failed'}}
+loadLogin();
+// d17: Passwort-Auge an jedem Passwortfeld (User 18.11.)
+document.querySelectorAll('input[type=password]').forEach(i=>{const w=document.createElement('div');w.className='scanrow';
+ i.parentNode.insertBefore(w,i);w.appendChild(i);const b=document.createElement('button');b.type='button';b.className='scanbtn';
+ b.title='Show / hide password';b.textContent='👁';b.style.opacity='.55';
+ b.onclick=()=>{const s=i.type==='password';i.type=s?'text':'password';b.style.opacity=s?'1':'.55'};w.appendChild(b)});
 function uploadFw(){const f=$('c_fw').files[0];if(!f){$('fwmsg').textContent='choose a .bin file first';return}
  if(!confirm('Install '+f.name+' ('+(f.size/1024).toFixed(0)+' KB)?\nMining pauses, then the miner restarts.'))return;
  const fd=new FormData();fd.append('firmware',f,f.name);const x=new XMLHttpRequest();

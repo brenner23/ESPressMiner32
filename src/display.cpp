@@ -42,6 +42,8 @@ DisplayStats g_disp = {};
 #include "fonts/DSEG7B26pt7b.h"
 #include "fonts/DSEG14B9pt7b.h"
 #include "earth_mask.h"
+#include "web_server.h"
+#include <nvs_flash.h>
 #include "persist.h"
 #include "sha256_hw.h"
 #include <ArduinoJson.h>
@@ -872,6 +874,8 @@ static uint16_t touch_read_pad(int idx)
     return v;
 }
 
+static uint32_t s_touchHeldSince = 0;                   // d19: NM-TV-Touch gerade gedrueckt seit (0 = nicht)
+
 static bool touch_pressed(int idx, uint32_t now)
 {
     static uint32_t lastSample = 0, pressStart = 0, lastTrigger = 0;
@@ -899,30 +903,35 @@ static bool touch_pressed(int idx, uint32_t now)
                 snprintf(s_calMsg, sizeof(s_calMsg), "No touch seen (drop %d %%) - threshold kept at %d %%", drop, s_cfg.touchPct);
             }
         }
-        pressed = false; below = 0;
+        pressed = false; below = 0; s_touchHeldSince = 0;
         return false;
     }
     if (!pressed) {
-        if (v < thresh) { if (++below >= 3) { pressed = true; pressStart = now; below = 0; } }
+        if (v < thresh) { if (++below >= 3) { pressed = true; pressStart = now; below = 0; s_touchHeldSince = now; } }
         else { below = 0; if (v > release) base = base * 0.98f + v * 0.02f; }   // Drift nachfuehren
         return false;
     }
-    if (now - pressStart > 10000UL) { base = v; pressed = false; return false; }   // Dauerdruck -> neu einmessen
+    // Dauerdruck -> neu einmessen; d19: erst nach 100 s (sonst endet der 30/90-s-Lang-Druck nach 10 s)
+    if (now - pressStart > 100000UL) { base = v; pressed = false; s_touchHeldSince = 0; return false; }
     if (v > release) {
-        pressed = false;
+        pressed = false; s_touchHeldSince = 0;
         const uint32_t dur = now - pressStart;
         if (dur >= 60 && dur <= 3000 && now - lastTrigger >= 1000) { lastTrigger = now; return true; }
     }
     return false;
 }
 
+static void hold_tick(uint32_t holdStart, uint32_t now);   // d19, unten bei den Meldekaesten
+
 static void input_tick()
 {
     static uint32_t bootSince = 0, touchSince = 0;
     const uint32_t now = millis();
-    press_logic(digitalRead(0) == LOW, bootSince, now);          // BOOT (GPIO 0, falls vorhanden); 5 s = Werksreset
+    press_logic(digitalRead(0) == LOW, bootSince, now);          // BOOT (GPIO 0, falls vorhanden)
+    uint32_t holdStart = bootSince;                               // d19: Lang-Druck -> Login-/Werks-Reset
 #if defined(BOARD_CYD)
     press_logic(digitalRead(CYD_TOUCH_IRQ) == LOW, touchSince, now);
+    if (touchSince && (!holdStart || touchSince < holdStart)) holdStart = touchSince;
 #else
     (void)touchSince;
     int idx = -1;
@@ -931,7 +940,9 @@ static void input_tick()
     // die anderen beiden Pins nur selten (Anzeige auf der Webseite)
     static uint32_t lastOther = 0;
     if (now - lastOther >= 2000) { lastOther = now; for (int i = 0; i < 3; i++) if (i != idx) touch_read_pad(i); }
+    if (s_touchHeldSince && (!holdStart || s_touchHeldSince < holdStart)) holdStart = s_touchHeldSince;
 #endif
+    hold_tick(holdStart, now);
 }
 
 // ---- Bild-Seiten (ab 1.3.1-d11): Bilderrahmen aus MiniTV-Hybrid-AllDevices/include/view_picture.h ----------
@@ -1250,6 +1261,106 @@ static void pic_tick()
 
 static void draw_page() { if (s_cfg.page == 1) draw_clock_frame(); else if (s_cfg.page >= 2) draw_pic_frame(); else draw_frame(); }
 
+// d19 "Forgot login" (User 18.11.): Code gross auf dem Display -> nur wer vor dem Geraet steht, kann den Login loeschen.
+// Der Web-Task setzt nur Merker, gezeichnet wird hier im Display-Task (SPI nur aus einer Task).
+// Meldekasten in der Bildschirmmitte: Titel, grosse DSEG-Ziffern, Zeile darunter. Auch fuer die Lang-Druck-Countdowns.
+// Gleicher Titel -> nur die Ziffern neu (im RAM gemalt, ein Wisch), sonst ganzer Kasten.
+static char              s_code[8] = "";
+static const char*       s_codeTitle = "";
+static const char*       s_codeSub = "";
+static uint16_t          s_codeCol = 0xFFFF;
+static volatile bool     s_codeOn = false, s_codeNew = false;
+static volatile uint32_t s_codeEnd = 0;
+static const char*       s_codeDrawnTitle = nullptr;
+
+static void msg_show(const char* title, const char* digits, const char* sub, uint16_t col, uint32_t ms)
+{
+    strlcpy(s_code, digits, sizeof(s_code));
+    s_codeTitle = title; s_codeSub = sub; s_codeCol = col;
+    s_codeEnd = millis() + ms;
+    s_codeNew = true;
+    s_codeOn  = true;
+}
+static void msg_hide() { if (s_codeOn) { s_codeOn = false; s_redraw = true; } }
+
+void display_show_code(const char* code, uint16_t seconds)
+{
+    if (!code || !*code) { msg_hide(); return; }
+    msg_show("Login reset code", code, "enter on the web page - 2 min", C_ACCENT, (uint32_t)seconds * 1000UL);
+}
+
+static bool code_tick()                                  // true = Kasten steht, nichts anderes zeichnen
+{
+    static bool was = false;
+    if (s_codeOn && (int32_t)(millis() - s_codeEnd) >= 0) { s_codeOn = false; s_redraw = true; }
+    if (!s_codeOn) { if (was) { was = false; s_codeDrawnTitle = nullptr; s_redraw = true; } return false; }
+    was = true;
+    if (s_codeNew) {
+        s_codeNew = false;
+        const int16_t bw = 220, bh = 132, bx = (s_w - bw) / 2, by = (s_h - bh) / 2;
+        if (s_codeDrawnTitle != s_codeTitle) {
+            s_codeDrawnTitle = s_codeTitle;
+            tft.fillRect(bx, by, bw, bh, 0x0000);
+            tft.drawRect(bx, by, bw, bh, s_codeCol);
+            tft.drawRect(bx + 1, by + 1, bw - 2, bh - 2, s_codeCol);
+            put(s_codeTitle, &ArchivoNB12pt7b, bx + (bw - gfx_width(s_codeTitle, &ArchivoNB12pt7b)) / 2, by + 30, s_codeCol);
+            put(s_codeSub, &ArchivoNB8pt7b, bx + (bw - gfx_width(s_codeSub, &ArchivoNB8pt7b)) / 2, by + 120, C_MUTED);
+        }
+        OvTxt t = { s_code, &DSEG7B26pt7b, (int16_t)(bx + (bw - gfx_width(s_code, &DSEG7B26pt7b)) / 2), (int16_t)(by + 92), 0xFFFF };
+        ov_push(bx + 4, by + 40, bw - 8, 62, &t, 1);
+    }
+    return true;
+}
+
+// d19 Lang-Druck (User 18.11.): Touch oder BOOT festhalten. Ab 3 s Countdown "Login reset" (bei 30 s Login weg),
+// danach Countdown "FACTORY RESET" (bei 90 s alles geloescht + Neustart ins Einrichtungsportal). Loslassen = Abbruch.
+static const uint32_t HOLD_LOGIN_MS = 30000, HOLD_FACTORY_MS = 90000;
+
+static void factory_reset_now()
+{
+    Serial.println("[Reset] FACTORY RESET by long press - erasing NVS, restarting");
+    tft.fillScreen(0x0000);
+    put("Factory reset", &ArchivoNB14pt7b, (s_w - gfx_width("Factory reset", &ArchivoNB14pt7b)) / 2, s_h / 2, C_BAD);
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    nvs_flash_deinit();
+    nvs_flash_erase();                                   // WLAN, Pools, Login, Display, Bilder, Bestwert - alles
+    esp_restart();
+}
+
+static void hold_tick(uint32_t holdStart, uint32_t now)
+{
+    static uint8_t stage = 0;                            // 0 nichts, 1 Login-Countdown, 2 Login weg/Werks-Countdown
+    static int32_t lastSec = -1;
+    if (!holdStart) {
+        if (stage) { stage = 0; lastSec = -1; msg_hide(); }
+        return;
+    }
+    const uint32_t d = now - holdStart;
+    if (d < 3000) return;
+    char n[8];
+    if (d < HOLD_LOGIN_MS) {
+        const int32_t sec = (HOLD_LOGIN_MS - d + 999) / 1000;
+        if (sec != lastSec) {
+            lastSec = sec; stage = 1;
+            snprintf(n, sizeof(n), "%ld", (long)sec);
+            msg_show(web_login_on() ? "Login reset in" : "No login - keep holding", n,
+                     "release = cancel", C_ACCENT, 5000);
+        }
+        return;
+    }
+    if (stage < 2) {                                     // 30 s erreicht
+        stage = 2; lastSec = -1;
+        if (web_login_on()) { web_login_delete(); Serial.println("[Login] deleted by long press"); }
+    }
+    if (d >= HOLD_FACTORY_MS) { factory_reset_now(); return; }
+    const int32_t sec = (HOLD_FACTORY_MS - d + 999) / 1000;
+    if (sec != lastSec) {
+        lastSec = sec;
+        snprintf(n, sizeof(n), "%ld", (long)sec);
+        msg_show("FACTORY RESET in", n, "login deleted - release = cancel", C_BAD, 5000);
+    }
+}
+
 static void display_task(void*)
 {
     configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.google.com");
@@ -1275,6 +1386,7 @@ static void display_task(void*)
         brightness_tick();
         input_tick();
         usd_fetch();
+        if (code_tick()) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }   // d19: Login-Code steht
         if (s_rotate) {
             s_rotate = false;
             tft.setRotation(s_cfg.rotation);

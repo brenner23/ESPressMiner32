@@ -23,6 +23,7 @@ void wifi_note_swapped();   // main.cpp
 #include <WiFi.h>
 #if WEB_UPDATE_ENABLE
 #include <Update.h>
+#include <Preferences.h>
 #endif
 
 static WebServer s_server(80);
@@ -171,6 +172,132 @@ static void handle_config_post()
     ESP.restart();
 }
 
+// d17: Login (Basic Auth) als zuschaltbares Feature, ab Werk AUS (User 18.11.). Benutzer + Passwort nur im NVS des Geraets.
+// Im Einrichtungs-Portal nie (sonst kommt ein neues Geraet nicht rein); Werksreset loescht "esplogin" mit.
+static bool   s_loginOn = false;
+static String s_loginUser = "admin";
+static String s_loginPw;
+
+static void login_load()
+{
+    Preferences p;
+    if (!p.begin("esplogin", true)) return;
+    s_loginOn   = p.getBool("on", false);
+    s_loginUser = p.getString("u", "admin");
+    s_loginPw   = p.getString("p", "");
+    p.end();
+    if (!s_loginPw.length() || !s_loginUser.length()) s_loginOn = false;
+}
+
+static bool web_login_ok()
+{
+    if (!s_loginOn || web_portal_active()) return true;
+    const String& u = s_server.uri();
+    if (u == "/forgot" || u == "/api/forgot") return true;       // d19: "Forgot login" ohne Login erreichbar
+    return s_server.authenticate(s_loginUser.c_str(), s_loginPw.c_str());
+}
+
+static void login_delete();
+bool web_login_on() { return s_loginOn; }
+void web_login_delete() { login_delete(); }
+
+static void login_delete()
+{
+    Preferences p;
+    if (p.begin("esplogin", false)) { p.clear(); p.end(); }
+    s_loginOn = false; s_loginUser = "admin"; s_loginPw = "";
+    Serial.println("[Login] deleted");
+}
+
+// d19 "Forgot login": Code (6 Ziffern) 2 min gross auf dem Display, max. 3 Versuche, neuer Code fruehestens nach 2 min.
+static char     s_fgCode[8] = "";
+static uint32_t s_fgAt = 0;
+static uint8_t  s_fgTries = 0;
+static const uint32_t FG_MS = 120000;
+
+static const char FORGOT_HTML[] PROGMEM = R"FG(<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forgot login</title><style>body{background:#14161a;color:#e6e6e6;font:15px system-ui,sans-serif;max-width:420px;margin:30px auto;padding:0 16px}
+h2{color:#e0a040}button,input{font:inherit;border-radius:8px;padding:8px 12px}button{background:#e0a040;border:0;font-weight:700;cursor:pointer}
+input{background:#0d0f12;color:#e6e6e6;border:1px solid #2c3038;width:9em;letter-spacing:.2em;text-align:center}p{color:#9aa0a8}#m{margin-top:14px;color:#e6e6e6}</style></head><body>
+<h2>&#128273; Forgot login?</h2>
+<p>1. Ask the miner for a code - it appears on its <b>display</b> for 2 minutes (no display: on the serial console).</p>
+<button onclick="go({req:1})">Show code on the miner</button>
+<p>2. Enter the code - the login is deleted. Wi-Fi, pools and all other settings stay.</p>
+<input id="c" inputmode="numeric" maxlength="6" placeholder="000000"> <button onclick="go({code:document.getElementById('c').value.trim()})">Delete login</button>
+<div id="m"></div><p><a href="/" style="color:#e0a040">&larr; back to the miner</a></p>
+<script>async function go(b){const m=document.getElementById('m');try{const r=await fetch('/api/forgot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});m.textContent=await r.text()}catch(e){m.textContent='failed'}}</script>
+</body></html>)FG";
+
+static void handle_forgot_page() { s_server.send_P(200, "text/html", FORGOT_HTML); }
+
+static void handle_forgot_api()
+{
+    JsonDocument j;
+    if (deserializeJson(j, s_server.arg("plain"))) { s_server.send(400, "text/plain", "Bad request"); return; }
+    if (!s_loginOn) { s_server.send(200, "text/plain", "The login is off - nothing to reset."); return; }
+    const bool active = s_fgCode[0] && millis() - s_fgAt < FG_MS;
+    if (j["req"].is<int>()) {
+        if (active) { s_server.send(200, "text/plain", "A code is already on the display - look at the miner."); return; }
+        snprintf(s_fgCode, sizeof(s_fgCode), "%06lu", (unsigned long)(esp_random() % 1000000UL));
+        s_fgAt = millis(); s_fgTries = 0;
+        display_show_code(s_fgCode, FG_MS / 1000);
+        Serial.printf("[Login] reset code %s (2 min)\n", s_fgCode);
+        s_server.send(200, "text/plain", "Code is on the miner display now (2 minutes).");
+        return;
+    }
+    const String code = j["code"] | "";
+    if (!active) { s_fgCode[0] = 0; s_server.send(400, "text/plain", "No valid code - request a new one."); return; }
+    if (code != s_fgCode) {
+        vTaskDelay(pdMS_TO_TICKS(1000));                         // Raten bremsen
+        if (++s_fgTries >= 3) { s_fgCode[0] = 0; display_show_code("", 0); s_server.send(400, "text/plain", "Wrong code 3 times - request a new one."); return; }
+        s_server.send(400, "text/plain", "Wrong code."); return;
+    }
+    s_fgCode[0] = 0;
+    display_show_code("", 0);
+    login_delete();
+    s_server.send(200, "text/plain", "Login deleted - the miner is open again.");
+}
+
+static void handle_login_get()
+{
+    JsonDocument d;
+    d["on"] = s_loginOn; d["user"] = s_loginUser; d["hasPw"] = s_loginPw.length() > 0;
+    String out; serializeJson(d, out);
+    s_server.send(200, "application/json", out);
+}
+
+static void handle_login_post()
+{
+    JsonDocument j;
+    if (deserializeJson(j, s_server.arg("plain"))) { s_server.send(400, "text/plain", "Bad JSON"); return; }
+    if (j["delete"] | false) { login_delete(); s_server.send(200, "text/plain", "Login deleted"); return; }   // d19
+    const bool on = j["on"] | false;
+    String user = j["user"] | ""; user.trim(); if (!user.length()) user = "admin";
+    String pw = j["pw"] | "";                                    // leer = altes behalten
+    if (user.length() > 32 || pw.length() > 64) { s_server.send(400, "text/plain", "User max. 32, password max. 64 characters"); return; }
+    const String newPw = pw.length() ? pw : s_loginPw;
+    if (on && newPw.length() < 4) { s_server.send(400, "text/plain", "Set a password (min. 4 characters) first"); return; }
+    Preferences p;
+    if (!p.begin("esplogin", false)) { s_server.send(500, "text/plain", "NVS error"); return; }
+    p.putBool("on", on); p.putString("u", user); p.putString("p", newPw);
+    p.end();
+    s_loginOn = on; s_loginUser = user; s_loginPw = newPw;
+    Serial.printf("[Login] %s (user %s)\n", on ? "ON" : "off", user.c_str());
+    s_server.send(200, "text/plain", on ? "Login on - the browser asks for user + password now" : "Login off");
+}
+class LoginMiddleware : public Middleware {
+public:
+    bool run(WebServer& server, Callback next) override
+    {
+        if (web_login_ok()) return next();
+        server.requestAuthentication(BASIC_AUTH, "ESPressMiner32",
+            "<!doctype html><meta name=viewport content='width=device-width'><body style='font:16px system-ui;background:#14161a;color:#e6e6e6;padding:30px'>"
+            "<h2>Login required</h2><p><a href='/forgot' style='color:#e0a040'>Forgot login?</a></p>");
+        return true;
+    }
+};
+static LoginMiddleware s_loginMw;
+
 #if WEB_UPDATE_ENABLE
 // Kennung, an der eine passende Firmware erkannt wird (steht so in jeder Firmware dieses Boards)
 static const char FW_TAG[] __attribute__((used)) = FW_BOARD_TAG;
@@ -200,6 +327,11 @@ static void handle_update_upload()
 {
     HTTPUpload& up = s_server.upload();
     if (up.status == UPLOAD_FILE_START) {
+        if (!web_login_ok()) {                     // Upload laeuft in der Bibliothek VOR der Middleware -> selbst pruefen
+            s_updOk = false; s_updErr = "Login required"; s_updTotal = 0;
+            Serial.println("[Update] rejected - not logged in");
+            return;                                // Mining laeuft weiter, nichts wird geschrieben
+        }
         Serial.printf("[Update] receiving %s - mining paused\n", up.filename.c_str());
         miner::g_paused = true;
         vTaskDelay(pdMS_TO_TICKS(300));       // laufende Charge zu Ende rechnen lassen
@@ -421,6 +553,12 @@ void web_task(void*)
     });
 #endif
     s_server.onNotFound(handle_not_found);
+    login_load();
+    s_server.on("/api/login", HTTP_GET,  handle_login_get);
+    s_server.on("/api/login", HTTP_POST, handle_login_post);
+    s_server.on("/forgot", HTTP_GET, handle_forgot_page);         // d19
+    s_server.on("/api/forgot", HTTP_POST, handle_forgot_api);
+    s_server.addMiddleware(&s_loginMw);            // d17: Login vor allem (nur wenn eingeschaltet)
     s_server.begin();
 
     bool mdnsStarted = false;

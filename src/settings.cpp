@@ -111,6 +111,7 @@ void settings_clear()
 {
     clear_ns(NVS_NAMESPACE);
     clear_ns(NVS_LEGACY);
+    clear_ns("esplogin");                 // d17: Werksreset schaltet den Login ab (Passwort vergessen)
     s_configured = false;
 }
 

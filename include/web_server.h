@@ -9,3 +9,6 @@ void web_task(void* arg);
 // klappt, wird das Portal automatisch wieder abgeschaltet.
 void web_start_portal(bool keepSta);
 bool web_portal_active();
+// d19: Login (optional) - fuer den Lang-Druck am Geraet
+bool web_login_on();
+void web_login_delete();

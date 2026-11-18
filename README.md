@@ -134,6 +134,18 @@ Same miner, same hash loops (**same ~1034 kH/s, no extra loop errors**), plus a 
   reloads, the box areas are skipped, so the numbers stay put and only change when the value changes.
 - **Boot** (since d13): 8 s dashboard, then the page you left (clock / picture), a picture only if its URL still exists.
 
+- **Login (optional, since d17–d19)** – off by default. Settings → **Login**: switch on, user + your own password
+  (stored only on the device, 👁 shows/hides every password field). Then the web UI and the whole API ask for it
+  (browser login, `curl -u user:password`). The setup portal never asks. Use it e.g. when the miner sits in a shared or
+  open network (Freifunk) – note: plain http, so it stops tinkering, not eavesdropping.
+- **Forgot the login?** Two ways, both need you at the device:
+  - Login page → **Forgot login?** → the miner shows a 6-digit code on its display for 2 minutes → enter it → login deleted
+    (3 tries per code). Wi-Fi, pools and all other settings stay.
+  - **Long press** on the touch (NM-TV pad, CYD screen – a cotton bud works) or the **BOOT** button:
+    from 3 s a countdown **"Login reset in 27 … 0"** – at **30 s** the login is deleted;
+    keep holding: red countdown **"FACTORY RESET in 60 … 0"** – at **90 s** everything is erased (Wi-Fi, pools, login,
+    display and picture settings) and the miner restarts into the setup portal. Release = cancel.
+
 ### Picture pages: how to provide a picture
 The miner does not decode PNG/JPG (no room next to the hash loops) – it streams **raw pixels** straight to the display:
 RGB565 big-endian, rows top to bottom, **240×240 = 115 200 bytes** (NM-TV, CYD portrait, CYD landscape with side margins),

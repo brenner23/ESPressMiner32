@@ -124,6 +124,18 @@ Dashboard auf zwei günstigen Boards:
 - **WLAN-Übernahme** (ab d11): nach einer anderen Firmware (MiniTV, NerdMiner …) nimmt der Miner das im ESP32 gespeicherte
   WLAN – kein Einrichtungsportal nötig. Das Passwort verlässt den Chip nicht.
 
+- **Login (optional, ab d17–d19)** – ab Werk aus. Einstellungen → **Login**: einschalten, Benutzer + eigenes Passwort
+  (nur auf dem Gerät gespeichert, 👁 zeigt/verbirgt jedes Passwortfeld). Dann fragen Weboberfläche und ganze API danach
+  (Browser-Login, `curl -u benutzer:passwort`). Das Einrichtungsportal fragt nie. Sinnvoll z. B. im geteilten oder offenen
+  Netz (Freifunk) – Hinweis: nur http, schützt also gegen Herumspielen, nicht gegen Mitlesen.
+- **Login vergessen?** Zwei Wege, beide nur direkt am Gerät:
+  - Login-Seite → **Forgot login?** → der Miner zeigt 2 Minuten einen 6-stelligen Code auf dem Display → eingeben →
+    Login gelöscht (3 Versuche je Code). WLAN, Pools und alle anderen Einstellungen bleiben.
+  - **Lange drücken** auf den Touch (NM-TV-Fläche, CYD-Bildschirm – Wattestäbchen geht) oder die **BOOT**-Taste:
+    ab 3 s Countdown **„Login reset in 27 … 0“** – bei **30 s** ist der Login weg;
+    weiter halten: roter Countdown **„FACTORY RESET in 60 … 0“** – bei **90 s** wird alles gelöscht (WLAN, Pools, Login,
+    Display- und Bild-Einstellungen) und der Miner startet ins Einrichtungsportal. Loslassen = Abbruch.
+
 ### Bildseiten: so kommt ein Bild auf den Miner
 Der Miner entpackt kein PNG/JPG (kein Platz neben den Hash-Schleifen), er schiebt **rohe Pixel** direkt aufs Display:
 RGB565 Big-Endian, Zeile für Zeile, **240×240 = 115 200 Byte** (NM-TV, CYD hochkant, CYD quer mit Rand),
