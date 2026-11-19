@@ -13,6 +13,7 @@ DisplayStats g_disp = {};
 #include <Arduino.h>
 #include <WiFi.h>
 #include <time.h>
+#include <sys/time.h>
 #include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
@@ -147,6 +148,22 @@ static void cfg_load()
 static const uint32_t BOOT_DASH_MS = 8000;
 static volatile int16_t s_bootPage = -1;
 static uint32_t s_bootAt = 0;
+
+// d20 (User 19.11.): Anzeige-Takte im Raster der Uhr statt millis()+Intervall. Liefert die Wartezeit (ms) bis zum
+// naechsten Vielfachen von periodMs nach NTP-Zeit (Epoche -> minutenbuendig bei 5/10/15/20/30/60 s) plus offsetMs.
+// Liegt der naechste Takt naeher als minGapMs, wird er uebersprungen (nicht doppelt kurz hintereinander).
+// Ohne gueltige NTP-Zeit: alter Ablauf (periodMs).
+static uint32_t clock_wait_ms(uint32_t periodMs, uint32_t offsetMs, uint32_t minGapMs)
+{
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    if (tv.tv_sec < 1600000000L || periodMs < 1000) return periodMs;
+    const uint64_t ms = (uint64_t)tv.tv_sec * 1000ULL + (uint64_t)(tv.tv_usec / 1000);
+    uint32_t wait = periodMs - (uint32_t)(ms % periodMs) + offsetMs;
+    while (wait > periodMs) wait -= periodMs;                    // Takt+Versatz liegt noch vor uns
+    if (wait < minGapMs) wait += periodMs;
+    return wait;
+}
 
 static void cfg_save()
 {
@@ -974,7 +991,7 @@ static void pics_load()
     s_picSec = p.getUShort("sec", 60);
     s_picOv  = p.getBool("ov", false);
     p.end();
-    if (s_picSec < 10 || s_picSec > 3600) s_picSec = 60;
+    if (s_picSec < 5 || s_picSec > 3600) s_picSec = 60;
 }
 
 static void pics_save()
@@ -1255,7 +1272,9 @@ static void pic_tick()
     const int idx = pic_index_for_page(s_cfg.page);
     if (idx < 0) { s_cfg.page = 0; s_redraw = true; return; }
     if (s_picNext && (int32_t)(millis() - s_picNext) < 0) return;
-    s_picNext = millis() + (uint32_t)s_picSec * 1000UL;
+    // d20 (User 19.11.): Abruf im Takt der Uhr - naechstes Vielfaches von picSec nach NTP-Zeit (10 s -> :00/:10/:20 …,
+    // 30 s -> :00/:30, 60 s -> :00), +1,2 s Versatz fuer den Server (malt die Uhr zur vollen Minute). Ohne NTP wie bisher.
+    s_picNext = millis() + clock_wait_ms((uint32_t)s_picSec * 1000UL, 1200UL, 2500UL);   // kurz vor dem Takt -> nicht doppelt
     if (pic_fetch(idx)) pic_overlay(s_ovBoxN == 0);          // d14: Kaesten ausgespart -> nur bei neuer Zahl neu
 }
 
@@ -1381,7 +1400,7 @@ static void display_task(void*)
     if (s_cfg.page) { s_bootPage = s_cfg.page; s_bootAt = millis(); s_cfg.page = 0; }   // erst Dashboard (d13)
     draw_page();
 
-    uint32_t lastLog = millis(), lastUpd = 0;
+    uint32_t lastLog = millis(), nextUpd = 0;
     for (;;) {
         brightness_tick();
         input_tick();
@@ -1398,16 +1417,21 @@ static void display_task(void*)
             if (bp >= 2 && pic_index_for_page(bp) < 0) Serial.println("[Display] saved picture page has no URL -> dashboard");
             else { s_cfg.page = bp; s_redraw = true; }
         }
-        if (s_redraw) { s_redraw = false; draw_page(); lastUpd = 0; }
+        if (s_redraw) { s_redraw = false; draw_page(); nextUpd = 0; }
         if (s_cfg.page >= 2) {                               // Bild-Seite: Bild + optional Overlay
             pic_tick();
-            static uint32_t lastOv = 0;
-            if (millis() - lastOv >= DISPLAY_UPDATE_MS) { lastOv = millis(); pic_overlay(false); }
+            static uint32_t nextOv = 0;                      // d20: Einblendung (CYD-Rand mit Uhrzeit) im Uhr-Raster
+            if (!nextOv || (int32_t)(millis() - nextOv) >= 0) {
+                nextOv = millis() + clock_wait_ms(DISPLAY_UPDATE_MS, 50UL, 500UL);
+                pic_overlay(false);
+            }
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
         }
-        if (lastUpd && millis() - lastUpd < DISPLAY_UPDATE_MS) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
-        lastUpd = millis() | 1;
+        // d20: Uhr-Seite + Dashboard im Uhr-Raster (5 s -> :00/:05/:10 …, +50 ms), ohne NTP alle DISPLAY_UPDATE_MS
+        if (nextUpd && (int32_t)(millis() - nextUpd) < 0) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
+        nextUpd = millis() + clock_wait_ms(DISPLAY_UPDATE_MS, 50UL, 500UL);
+        if (!nextUpd) nextUpd = 1;                          // 0 = "sofort" (nach s_redraw)
         const uint32_t t0 = micros();
         const int n = s_cfg.page == 1 ? update_clock() : update_fields();
         const uint32_t dt = micros() - t0;
@@ -1534,7 +1558,7 @@ const char* display_cfg_set(JsonDocument& j)
         while (i < PIC_MAX) s_picUrl[i++] = "";
         picsChanged = true;
     }
-    if (j["picSec"].is<int>()) { s_picSec = constrain((int)j["picSec"], 10, 3600); picsChanged = true; }
+    if (j["picSec"].is<int>()) { s_picSec = constrain((int)j["picSec"], 5, 3600); picsChanged = true; }
     if (j["picOv"].is<bool>()) { s_picOv = j["picOv"]; picsChanged = true; s_ovLast[0] = 0; s_ovBoxN = 0; }
     if (picsChanged) { pics_save(); s_picNext = 0; if (c.page >= 2 && pic_index_for_page(c.page) < 0) c.page = 0; }
     const bool redraw = c.design != s_cfg.design || c.page != s_cfg.page ||

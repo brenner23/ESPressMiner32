@@ -124,7 +124,7 @@ border-radius:8px;padding:9px 10px;font-size:14px}
   <p class="dstat" style="margin:0 0 8px">Each URL is one page when you tap the display: Dashboard &rarr; Clock &rarr; Picture 1 &rarr; &hellip; Only the picture on screen is loaded.
   Format: 240&times;240 RGB565 (CYD landscape also 320&times;240), <b>http://</b> only, without <code>png=1</code>.</p>
   <div id="piclist"></div>
-  <div class="fld"><label for="p_sec">Reload the picture on screen every N seconds (10 &ndash; 3600)</label><input id="p_sec" type="number" min="10" max="3600" value="60"></div>
+  <div class="fld"><label for="p_sec">Reload the picture on screen every N seconds (5 &ndash; 3600, in step with the clock: 5/10/15/20/30/60 start at second 0)</label><input id="p_sec" type="number" min="5" max="3600" value="60"></div>
   <div class="fld"><label class="tog">Show hashrate + blocks on top of the pictures<input type="checkbox" id="p_ov"><span class="sw2"></span></label></div>
   <div class="dstat" id="pstat"></div>
  </div>
