@@ -89,6 +89,7 @@ bool StratumClient::connectPool()
     }
     _client.setNoDelay(true);
     _rx = "";
+    _blockDiff = 0;   // d21: jeder Pool faengt wieder mit nbits an
     _lastRxMs = millis();
     _notify.valid = false;
     g_stats.poolConnected = true;
@@ -166,6 +167,15 @@ void StratumClient::handleLine(char* line, size_t len)
                 char s[16];
                 format_difficulty(d, s, sizeof(s));
                 Serial.printf("[Stratum] New pool difficulty: %s\n", s);
+            }
+        } else if (strcmp(method, "mining.set_block_difficulty") == 0) {
+            // d21: Spielnetz-Pools (FBTC/Regtest) melden ihre echte Block-Schwelle,
+            // weil nbits dort fast 0 ist (jeder Share waere sonst ein "Block")
+            double d = doc["params"][0] | 0.0;
+            if (d >= 0) {
+                _blockDiff = d;
+                Serial.printf("[Stratum] Pool block difficulty: %.6g\n", d);
+                buildAndPublishJob();
             }
         } else {
             Serial.printf("[Stratum] Ignoring method %s\n", method);
@@ -292,7 +302,7 @@ void StratumClient::buildAndPublishJob()
     memcpy(job.midstate, SHA256_H0, 32);
     sha256_transform(job.midstate, job.blk1);
 
-    job.networkDiff = nbits_difficulty(nbits);
+    job.networkDiff = _blockDiff > 0 ? _blockDiff : nbits_difficulty(nbits);
     g_stats.networkDiff = job.networkDiff;
 
     jobs::publish(job);

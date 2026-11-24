@@ -45,6 +45,7 @@ private:
 
     String     _extranonce1;
     int        _en2Size = 4;
+    double     _blockDiff = 0;     // d21: Block-Difficulty vom Pool (mining.set_block_difficulty), 0 = aus nbits
     uint32_t   _en2Counter = 0;
 
     struct Notify {
