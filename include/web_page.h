@@ -129,6 +129,8 @@ border-radius:8px;padding:9px 10px;font-size:14px}
   <div class="dstat" id="pstat"></div>
  </div>
  <div class="mfoot">
+  <button class="btn cancel" style="margin-right:auto" title="Save these picture links as a JSON file" onclick="picExport()">&#11015; JSON</button>
+  <button class="btn cancel" title="Load picture links from a JSON file (adapted to this display, then press Save)" onclick="$('pfile').click()">&#11014; JSON</button><input type="file" id="pfile" accept=".json,application/json" style="display:none" onchange="picImport(this)">
   <button class="btn cancel" onclick="$('pov').classList.remove('open')">Close</button>
   <button class="btn save" onclick="savePics()">Save</button>
  </div>
@@ -293,12 +295,26 @@ async function dLoad(statusOnly){let d;try{const r=await fetch('/api/display');i
  $('d_rotf').style.display=d.hasRotation?'':'none';
  $('d_rot').innerHTML=[0,1,2,3].map(r=>'<button type="button" class="'+(r===d.rotation?'act':'')+'" onclick="dSave({rotation:'+r+'})">'+(r*90)+'&deg;</button>').join('');
  $('d_from').value=d.nightFrom;$('d_to').value=d.nightTo}
-async function openPics(){let d;try{d=await(await fetch('/api/display')).json()}catch(e){return}
+let PD={};
+async function openPics(){let d;try{d=await(await fetch('/api/display')).json()}catch(e){return}PD=d;
  $('piclist').innerHTML=(d.pics||[]).map((u,i)=>'<div class="fld"><label>Picture '+(i+1)+'</label><div class="scanrow"><input id="pu'+i+'" maxlength="200" placeholder="http://192.168.0.99/sensors/..." value="'+(u||'').replace(/"/g,'&quot;')+'"><button type="button" class="scanbtn" title="Show this picture now" onclick="showPic('+i+')">&#9654;</button></div></div>').join('');
  $('p_sec').value=d.picSec||60;$('p_ov').checked=!!d.picOv;$('pstat').textContent=d.picMsg||'';$('pov').classList.add('open')}
 async function savePics(){const urls=[];for(let i=0;i<10;i++){const e=$('pu'+i);urls.push(e?e.value.trim():'')}
  const st=$('pstat');try{const r=await fetch('/api/display',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pics:urls,picSec:parseInt($('p_sec').value)||60,picOv:$('p_ov').checked})});
  st.textContent=r.ok?'Saved':await r.text()}catch(e){st.textContent='Saving failed'}}
+function picUrls(){const u=[];for(let i=0;i<10;i++){const e=$('pu'+i);u.push(e?e.value.trim():'')}return u}
+// Geraetetyp der Datei: NM-TV / CYD quer / CYD hochkant - eine Datei passt nur auf denselben Typ
+function picDev(){const b=PD.board||'';return b.startsWith('CYD')?b+(PD.rotation%2?' landscape':' portrait'):b}
+function picExport(){const j={espressminer_pictures:1,device:picDev(),pics:picUrls().filter(x=>x),picSec:parseInt($('p_sec').value)||60,picOv:$('p_ov').checked};
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(j,null,1)],{type:'application/json'}));
+ a.download='pictures_'+picDev().replace(/\W+/g,'-')+'_'+location.hostname.replace(/\W/g,'-')+'.json';a.click()}
+function picImport(inp){const f=inp.files[0];inp.value='';if(!f)return;const r=new FileReader();r.onload=()=>{const st=$('pstat');let j;
+ try{j=JSON.parse(r.result)}catch(e){st.textContent='Not a JSON file';return}
+ if(!j||!j.espressminer_pictures||!Array.isArray(j.pics)){st.textContent='Not a picture file from ESPressMiner32';return}
+ if(j.device!==picDev()){st.textContent='Not loaded: this file is for "'+j.device+'", this display is "'+picDev()+'"';return}
+ for(let i=0;i<10;i++){const e=$('pu'+i);if(e)e.value=j.pics[i]||''}
+ if(j.picSec)$('p_sec').value=j.picSec;if(typeof j.picOv==='boolean')$('p_ov').checked=j.picOv;
+ st.innerHTML='Loaded '+Math.min(j.pics.length,10)+' link(s) - press <b>Save</b>.'};r.readAsText(f)}
 async function showPic(i){const urls=[];for(let k=0;k<10;k++){const e=$('pu'+k);urls.push(e?e.value.trim():'')}
  if(!urls[i]){$('pstat').textContent='Empty';return}let page=2;for(let k=0;k<i;k++)if(urls[k])page++;
  await fetch('/api/display',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pics:urls,page:page})});
