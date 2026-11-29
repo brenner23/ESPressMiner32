@@ -816,6 +816,32 @@ static int update_clock()
     return n;
 }
 
+// D22: Warten auf Netzdaten MIT Pause. Stream::timedRead/readStringUntil/find drehen ohne Pause
+// (WiFiClient::read ist nicht blockierend) -> eine langsame Seite (z. B. mikrowelle.php 1-8 s) liess
+// IDLE0 nicht mehr ran und der Task-Watchdog (5 s) startete den Miner neu. Jetzt: vTaskDelay(1)
+// zwischen den Versuchen, bei Ablauf sauberer Fehler statt Neustart.
+static bool net_wait(WiFiClient& c, uint32_t ms)
+{
+    const uint32_t t0 = millis();
+    while (!c.available()) {
+        if (!c.connected() || millis() - t0 >= ms) return false;
+        vTaskDelay(1);
+    }
+    return true;
+}
+// Eine Zeile bis '\n' (ohne '\r'), wartet je Zeichen hoechstens ms. false = Zeitablauf/Abbruch.
+static bool net_line(WiFiClient& c, String& out, uint32_t ms)
+{
+    out = "";
+    for (;;) {
+        if (!net_wait(c, ms)) return false;
+        const int ch = c.read();
+        if (ch < 0) continue;
+        if (ch == '\n') return true;
+        if (ch != '\r' && out.length() < 256) out += (char)ch;
+    }
+}
+
 // Dollarkurs: open.er-api.com (Exchange Rate API, frei, ohne Schluessel, HTTP), alle 6 h, nur wenn eingestellt.
 // Schlanker GET ueber WiFiClient: Arduinos HTTPClient zieht 1,2 KB in den vollen IRAM (Build 17.11.).
 static void usd_fetch()
@@ -833,7 +859,12 @@ static void usd_fetch()
     c.setTimeout(6000);                                  // Millisekunden!
     if (!c.connect("open.er-api.com", 80, 4000)) return;
     c.print("GET /v6/latest/USD HTTP/1.0\r\nHost: open.er-api.com\r\nUser-Agent: ESPressMiner32\r\nConnection: close\r\n\r\n");
-    if (!c.find("\r\n\r\n")) { c.stop(); return; }   // Kopf ueberspringen
+    {                                                    // D22: Kopf ueberspringen mit Pause (find() dreht ohne)
+        String l;
+        bool ok = false;
+        while (net_line(c, l, 6000)) if (!l.length()) { ok = true; break; }
+        if (!ok || !net_wait(c, 6000)) { c.stop(); return; }
+    }
     JsonDocument filter; filter["rates"]["EUR"] = true;
     JsonDocument doc;
     if (!deserializeJson(doc, c, DeserializationOption::Filter(filter))) {
@@ -1027,6 +1058,7 @@ static void pic_http_text(int code, const char*& a, const char*& b)
         case -5:  a = "Connection lost"; b = "during transfer";  break;
         case -7:  a = "No web server";   b = "at this address";  break;
         case -11: a = "Server did not";  b = "answer (timeout)"; break;
+        case 400: a = "Bad request";     b = "(check the link)"; break;   // D22
         case 401: a = "Access denied";   b = "(login needed)";   break;
         case 403: a = "Access denied";   b = "(forbidden)";      break;
         case 404: a = "Image not found"; b = "(wrong URL?)";     break;
@@ -1054,11 +1086,15 @@ static void pic_fail(const char* a, const char* b, const String& small)
 
 static String pic_retry() { return "retry " + String(s_picSec) + "s"; }
 
+static const uint32_t PIC_ANSWER_MS = 10000;            // so lange darf der Server bis zum 1. Byte brauchen
+
 static bool pic_fetch(int idx)
 {
     if (WiFi.status() != WL_CONNECTED) { pic_fail("WiFi lost", "reconnecting...", pic_retry()); return false; }
     String u = s_picUrl[idx];
     if (!u.startsWith("http://")) { pic_fail("Only http://", "URLs possible", "no https on the miner"); return false; }
+    u.trim();
+    if (u.indexOf(' ') >= 0) { pic_fail("Link has a space", "one URL per field", "server would answer 400"); return false; }   // D22
     // Cache-Buster wie MiniTV (?t= / &t=)
     const char last = u[u.length() - 1];
     u += (last == '?' || last == '&') ? "t=" : (u.indexOf('?') >= 0 ? "&t=" : "?t=");
@@ -1078,8 +1114,15 @@ static bool pic_fetch(int idx)
         pic_fail(a, b, "HTTP -1 " + hp.substring(0, 20) + " " + pic_retry()); return false;
     }
     c.printf("GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: ESPressMiner32\r\nConnection: close\r\n\r\n", path.c_str(), hp.c_str());
-    // Kopf lesen: Status, Content-Type, Content-Length
-    String line = c.readStringUntil('\n');
+    // Kopf lesen: Status, Content-Type, Content-Length (D22: mit Pause, Zeitablauf -> Fehlerbild)
+    const uint32_t tAsk = millis();
+    String line;
+    if (!net_line(c, line, PIC_ANSWER_MS)) {
+        c.stop();
+        const char *a, *b; pic_http_text(-11, a, b);
+        pic_fail(a, b, "no answer in " + String((millis() - tAsk + 500) / 1000) + "s " + hp.substring(0, 20) + " " + pic_retry());
+        return false;
+    }
     if (line.indexOf(" 200") < 0) {
         c.stop(); line.trim();
         const int code = line.length() ? line.substring(line.indexOf(' ') + 1).toInt() : -11;   // leer = keine Antwort
@@ -1088,7 +1131,12 @@ static bool pic_fetch(int idx)
     }
     int len = -1; bool png = false;
     for (;;) {
-        line = c.readStringUntil('\n');
+        if (!net_line(c, line, 5000)) {
+            c.stop();
+            const char *a, *b; pic_http_text(-5, a, b);
+            pic_fail(a, b, "header " + hp.substring(0, 20) + " " + pic_retry());
+            return false;
+        }
         line.trim();
         if (!line.length()) break;
         String l = line; l.toLowerCase();
