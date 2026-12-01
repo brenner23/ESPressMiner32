@@ -25,6 +25,7 @@ void display_start_task();                              // Dashboard-Task (warte
 void        display_cfg_json(JsonDocument& d);          // aktuelle Werte + Statuszeile
 const char* display_cfg_set(JsonDocument& j);           // speichern + sofort anwenden, nullptr = OK sonst Fehlertext
 void        display_preview(int percent);               // Helligkeit beim Ziehen sofort zeigen (5 s)
+void        display_taps_json(JsonDocument& d);         // d29t: letzte Tipp-Ereignisse (Debug, /api/taps)
 void        display_show_code(const char* code, uint16_t seconds);   // d19: "Forgot login"-Code gross zeigen, "" = weg
 #else
 inline void display_show_code(const char*, uint16_t) {}

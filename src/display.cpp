@@ -127,7 +127,7 @@ static void cfg_load()
         p.end();
     }
     if (s_cfg.design > 2) s_cfg.design = 1;
-    if (s_cfg.page > 11) s_cfg.page = 0;                // 0 Dashboard, 1 Uhr, 2.. Bilder (d11)
+    if (s_cfg.page > 21) s_cfg.page = 0;                // 0 Dashboard, 1 Uhr, 2.. Bilder (d11) · d27: 20 Bilder
     if (s_cfg.ckRight > 1) s_cfg.ckRight = 0;
     if (s_cfg.ckBottom > 1) s_cfg.ckBottom = 0;
     if (s_cfg.touchPct < 3 || s_cfg.touchPct > 70) s_cfg.touchPct = 12;
@@ -887,16 +887,54 @@ static uint16_t s_calMin = 0;
 static char     s_calMsg[64] = "";
 
 static int pic_count();
-static void page_toggle() { s_bootPage = -1; s_cfg.page = (s_cfg.page + 1 >= 2 + pic_count()) ? 0 : s_cfg.page + 1; cfg_save(); s_redraw = true; }
+static bool   s_nrNext = false;   // d26: nach Tippen/BOOT die Bildnummer kurz einblenden (nur CYD)
+static int8_t s_nrDir  = 1;       // d27: 1 = vorwaerts (Pfeil hoch hinter der Zahl), -1 = rueckwaerts (Pfeil runter davor)
+static int8_t s_dirMode = 1;      // d28 (User): langer Druck schaltet die Zaehlrichtung um, kurzes Tippen geht in diese Richtung
+// d29t (Debug, User 01.12.): die letzten 32 Tipp-Ereignisse fuer /api/taps – Quelle, Druckdauer, Ergebnis, Seite vorher/nachher,
+// dazu Bild-Laden (Beginn/Dauer) und der groesste Abstand zwischen zwei Eingabe-Abfragen (verschluckte Tipper?)
+struct TapEv { uint32_t t; uint8_t src; uint16_t dur; int8_t act; uint8_t p0, p1; };
+static TapEv    s_tap[32];
+static uint32_t s_tapN = 0, s_tapGapMax = 0, s_tapLastTick = 0, s_tapGapAt = 0;
+#define TAP_DEBUG 0   // d32 (User): Debug aus – 1 = /api/taps wieder an
+static void tap_log(uint8_t src, uint32_t dur, int8_t act, uint8_t p0)
+{
+    if (!TAP_DEBUG) return;
+    TapEv& e = s_tap[s_tapN % 32];
+    e.t = millis(); e.src = src; e.dur = (uint16_t)(dur > 65535 ? 65535 : dur); e.act = act; e.p0 = p0; e.p1 = s_cfg.page;
+    s_tapN++;
+}
+static void nr_show();
+static bool nr_paint();
+static uint32_t s_countUntil = 0;  // d34 (User): Zaehlmodus – nur die Nummer, Seite erst 2 s nach dem letzten Tippen zeigen
+static uint32_t s_nrClearAt = 0;   // d30: Dashboard/Uhr – Zahl nach 1 s wieder wegnehmen (Seite neu zeichnen)
+static void dir_flip()                                    // d28: Richtung wechseln, aktuelle Nummer mit neuem Pfeil kurz zeigen
+{
+    s_dirMode = -s_dirMode;
+    s_nrDir = s_dirMode;
+    if (s_countUntil) { nr_paint(); s_countUntil = millis() + 2000; }   // d34: im Zaehlmodus nur den Pfeil drehen
+    else nr_show();                                       // d30: SOFORT zeigen (vorher Seite + Bild neu = 1,5 s ohne Rueckmeldung)
+}
+static void page_toggle(int dir = 1)
+{
+    const int n = 2 + pic_count();                       // Dashboard, Uhr, Bilder
+    s_bootPage = -1; s_cfg.page = (uint8_t)(((int)s_cfg.page + dir + n) % n);
+    s_nrDir = dir < 0 ? -1 : 1; cfg_save();
+    // d34 (User: „unter 0 erst zaehlen, beim Loslassen Uhr/Dashboard zeigen“): schwarzer Grund + Nummer,
+    // die Seite selbst (Dashboard -1, Uhr 0, Bild) kommt erst 2 s nach dem letzten Tippen
+    tft.fillScreen(0x0000); nr_paint(); s_countUntil = millis() + 2000; s_nrClearAt = 0; s_nrNext = false;
+}
 
 // Tasten/Touch: beim LOSLASSEN entscheiden (Regel des Users): kurz = Seite wechseln
-static void press_logic(bool down, uint32_t& since, uint32_t now)
+static void press_logic(bool down, uint32_t& since, uint32_t now, uint8_t src = 0)
 {
     if (down && !since) since = now;
     if (!down && since) {
         const uint32_t dur = now - since;
         since = 0;
-        if (dur >= 40 && dur < 1000) page_toggle();
+        const uint8_t p0 = s_cfg.page;
+        if (dur >= 40 && dur < 700) { page_toggle(s_dirMode); tap_log(src, dur, (int8_t)s_dirMode, p0); }   // d28: kurz = Schritt
+        else if (dur >= 700 && dur < 6000) { dir_flip(); tap_log(src, dur, 2, p0); }                        // d28: lang = Richtung
+        else tap_log(src, dur, 0, p0);                                                                       // d29t: verworfen
     }
 }
 
@@ -913,7 +951,7 @@ static uint16_t touch_read_pad(int idx)
         touch_pad_init();
         touch_pad_set_fsm_mode(TOUCH_FSM_MODE_SW);
         touch_pad_set_voltage(TOUCH_HVOLT_2V7, TOUCH_LVOLT_0V5, TOUCH_HVOLT_ATTEN_1V);
-        touch_pad_set_meas_time(0x1000, 0x400);          // 0x400 Takte @ 8 MHz = 0,13 ms je Messung
+        touch_pad_set_meas_time(0x1000, 0x2000);         // d33 (User: Hashrate egal, Touch muss gehen): 0x2000 Takte = 1 ms je Messung (vorher 0x400, Ruhewert nur ~45)
         for (int i = 0; i < 3; i++) touch_pad_config(TOUCH_PAD[i], 0);
     }
     uint16_t v = 0;
@@ -923,8 +961,14 @@ static uint16_t touch_read_pad(int idx)
 }
 
 static uint32_t s_touchHeldSince = 0;                   // d19: NM-TV-Touch gerade gedrueckt seit (0 = nicht)
+// d33 (User 01.12.: „erstes Tippen misst, beim zweiten weiss er genau, wie die Kapazitaet ist“): Auto-Kalibrierung.
+// Jede Delle ab 4 % unter Ruhe (auch eine, die noch nicht ausgeloest hat) wird vermessen; danach gilt 30 min lang
+// Schwelle = halbe Tiefe des letzten Fingers (min. 4 %). Ohne Finger 30 min -> wieder die feste Schwelle touchPct.
+static float    s_tLearnDrop = 0;                       // Tiefe des letzten Fingers in %
+static uint32_t s_tLearnAt   = 0;                       // wann gelernt (0 = nie)
+static uint8_t  s_tPctNow    = 0;                       // gerade gueltige Schwelle in % (fuer die Webseite)
 
-static bool touch_pressed(int idx, uint32_t now)
+static uint32_t touch_pressed(int idx, uint32_t now)   // d27: liefert die Druckdauer in ms (0 = nichts)
 {
     static uint32_t lastSample = 0, pressStart = 0, lastTrigger = 0;
     static int  below = 0;
@@ -936,8 +980,18 @@ static bool touch_pressed(int idx, uint32_t now)
     if (!v) return false;
     if (base <= 0) { base = v; return false; }
     s_touchBase = (uint16_t)base;
-    const float thresh  = base * (100 - s_cfg.touchPct) / 100.0f;
-    const float release = base * (100 - s_cfg.touchPct / 2) / 100.0f;
+    float pct = s_cfg.touchPct;
+    if (s_tLearnAt && now - s_tLearnAt < 1800000UL) pct = constrain(s_tLearnDrop / 2.0f, 4.0f, 70.0f);
+    s_tPctNow = (uint8_t)(pct + 0.5f);
+    const float thresh  = base * (100 - pct) / 100.0f;
+    const float release = base * (100 - pct / 2) / 100.0f;
+    static float dipMin = 0;                          // d33: tiefster Wert der laufenden Delle
+    if (v < base * 0.96f) { if (!dipMin || v < dipMin) dipMin = v; }
+    else if (dipMin && v > base * 0.98f) {           // Delle vorbei -> Finger vermessen
+        const float d = (base - dipMin) * 100.0f / base;
+        if (d >= 4.0f && d < 80.0f) { s_tLearnDrop = d; s_tLearnAt = now ? now : 1; }
+        dipMin = 0;
+    }
     if (s_calEnd) {                                   // Kalibrierung: 5 s Finger drauf, tiefsten Wert merken
         if (v < s_calMin) s_calMin = v;
         if ((int32_t)(now - s_calEnd) >= 0) {
@@ -956,7 +1010,7 @@ static bool touch_pressed(int idx, uint32_t now)
     }
     if (!pressed) {
         if (v < thresh) { if (++below >= 3) { pressed = true; pressStart = now; below = 0; s_touchHeldSince = now; } }
-        else { below = 0; if (v > release) base = base * 0.98f + v * 0.02f; }   // Drift nachfuehren
+        else { below = 0; if (v > base * 0.97f) base = base * 0.98f + v * 0.02f; }   // Drift nachfuehren (d33: nicht in einer leichten Delle)
         return false;
     }
     // Dauerdruck -> neu einmessen; d19: erst nach 100 s (sonst endet der 30/90-s-Lang-Druck nach 10 s)
@@ -964,7 +1018,8 @@ static bool touch_pressed(int idx, uint32_t now)
     if (v > release) {
         pressed = false; s_touchHeldSince = 0;
         const uint32_t dur = now - pressStart;
-        if (dur >= 60 && dur <= 3000 && now - lastTrigger >= 1000) { lastTrigger = now; return true; }
+        if (dur >= 40 && dur < 6000 && now - lastTrigger >= 250) { lastTrigger = now; return dur; }    // d31: ab 40 ms (51-ms-Tipper wurden verworfen) · d27: bis 6 s · d29: Sperre 0,25 s statt 1 s (Nachtippen)
+        tap_log(2, dur, now - lastTrigger < 250 ? -9 : 0, s_cfg.page);   // d29t: verworfen (-9 = in der 0,25-s-Sperre, 0 = zu kurz/lang)
     }
     return false;
 }
@@ -975,16 +1030,19 @@ static void input_tick()
 {
     static uint32_t bootSince = 0, touchSince = 0;
     const uint32_t now = millis();
+    if (TAP_DEBUG && s_tapLastTick && now - s_tapLastTick > s_tapGapMax) { s_tapGapMax = now - s_tapLastTick; s_tapGapAt = now; }   // d29t
+    s_tapLastTick = now;
     press_logic(digitalRead(0) == LOW, bootSince, now);          // BOOT (GPIO 0, falls vorhanden)
     uint32_t holdStart = bootSince;                               // d19: Lang-Druck -> Login-/Werks-Reset
 #if defined(BOARD_CYD)
-    press_logic(digitalRead(CYD_TOUCH_IRQ) == LOW, touchSince, now);
+    press_logic(digitalRead(CYD_TOUCH_IRQ) == LOW, touchSince, now, 1);
     if (touchSince && (!holdStart || touchSince < holdStart)) holdStart = touchSince;
 #else
     (void)touchSince;
     int idx = -1;
     for (int i = 0; i < 3; i++) if (TOUCH_CAND[i] == s_cfg.touchPin) idx = i;
-    if (idx >= 0 && touch_pressed(idx, now)) page_toggle();
+    if (idx >= 0) { const uint8_t p0 = s_cfg.page; const uint32_t td = touch_pressed(idx, now);
+        if (td) { if (td < 700) { page_toggle(s_dirMode); tap_log(2, td, (int8_t)s_dirMode, p0); } else { dir_flip(); tap_log(2, td, 2, p0); } } }   // d28 + d29t
     // die anderen beiden Pins nur selten (Anzeige auf der Webseite)
     static uint32_t lastOther = 0;
     if (now - lastOther >= 2000) { lastOther = now; for (int i = 0; i < 3; i++) if (i != idx) touch_read_pad(i); }
@@ -998,7 +1056,7 @@ static void input_tick()
 // Server liefert 240x240 (oder am CYD quer 320x240) RGB565 Big-Endian, zeilenweise direkt auf den SPI-Bus.
 // Geladen wird NUR das gerade angezeigte Bild, alle picSec Sekunden (Standard 60) - sonst kein Abruf, kein Verlust.
 // Abruf per WiFiClient statt HTTPClient (IRAM randvoll, siehe Dollarkurs).
-static const int PIC_MAX = 10;
+static const int PIC_MAX = 20;                         // d27: 20 Bildplaetze (vorher 10)
 static const uint16_t PIC_BLACK = 0x0000;              // Bild-Seiten: echtes Schwarz wie der Bildrand (User: Design-Hintergrund war grau)
 static String   s_picUrl[PIC_MAX];
 static uint16_t s_picSec = 60;
@@ -1201,6 +1259,38 @@ static bool pic_fetch(int idx)
     return true;
 }
 
+// d26/d27/d30 – Seitennummer kurz einblenden. CYD: oben mittig · NM-TV: in der Luecke zwischen kH/s-Kasten (bis x 116)
+// und Bloecke-Zahl. 7-Segment mit schwachen Geistersegmenten, Pfeil hoch HINTER der Zahl = vorwaerts, runter DAVOR = rueckwaerts.
+// d30 (User 01.12.): Zaehlreihe -1 Dashboard · 0 Uhr · 1…n Bilder (rueckwaerts von 1 -> 0 -> -1 -> letztes Bild).
+// Bild-Seite: Bild laedt 0,5 s nach dem letzten Tippen und malt das Feld zu · Dashboard/Uhr: nach 1 s neu zeichnen.
+static bool nr_paint()                                   // d32: nur malen (Dashboard/Uhr malen die Zahl sonst sofort wieder zu)
+{
+    char nr[5], gs[5];
+    if (s_cfg.page >= 2) { const int idx = pic_index_for_page(s_cfg.page); if (idx < 0) return false; snprintf(nr, sizeof(nr), "%d", idx + 1); }
+    else snprintf(nr, sizeof(nr), "%d", (int)s_cfg.page - 1);
+    const size_t L = strlen(nr); for (size_t i = 0; i < L; i++) gs[i] = '8'; gs[L] = 0;
+#if defined(BOARD_CYD)
+    const int16_t mitte = s_w / 2;
+#else
+    const int16_t mitte = 116 + (s_w - 116 - 40) / 2;   // NM-TV: zwischen kH/s (0..116) und Bloecke (rechts ~40 px)
+#endif
+    const int16_t w = gfx_width(gs, &DSEG7B12pt7b), TW = 10, GAP = 5, x0 = mitte - (w + GAP + TW) / 2;
+    const int16_t xz = s_nrDir > 0 ? x0 : x0 + TW + GAP, xt = s_nrDir > 0 ? x0 + w + GAP : x0;
+    tft.fillRect(x0 - 4, 2, w + GAP + TW + 8, 30, 0x0000);          // eigener Grund (auch ueber Bild/Kopfband)
+    put(gs, &DSEG7B12pt7b, xz, 27, 0x2104);      // Geistersegmente (unbeleuchtet)
+    put(nr, &DSEG7B12pt7b, xz + w - gfx_width(nr, &DSEG7B12pt7b), 27, C_ACCENT);
+    if (s_nrDir > 0) tft.fillTriangle(xt, 22, xt + TW, 22, xt + TW / 2, 10, C_ACCENT);   // hoch
+    else             tft.fillTriangle(xt, 10, xt + TW, 10, xt + TW / 2, 22, C_ACCENT);   // runter
+    return true;
+}
+static void nr_show()
+{
+    s_nrNext = false;
+    if (!nr_paint()) return;
+    if (s_cfg.page >= 2) { s_picNext = millis() + 2000; s_nrClearAt = 0; }   // d31 (User: mehr Zeit) 2 s statt 0,5 s, jedes Tippen startet die 2 s neu · d29: Nachtippen zaehlt nur die Zahl weiter
+    else s_nrClearAt = millis() + 2000;   // d31: 2 s statt 1 s
+}
+
 static void draw_pic_frame()
 {
     s_bootFull = false;
@@ -1208,6 +1298,7 @@ static void draw_pic_frame()
     s_ovBoxN = 0;
     s_picWide = false;
     s_picNext = 0;                                       // sofort laden
+    if (s_nrNext) nr_show();
 }
 
 // alle Sekunde aus dem Display-Task: nur die angezeigte Bild-Seite laedt
@@ -1323,10 +1414,13 @@ static void pic_tick()
     // d20 (User 19.11.): Abruf im Takt der Uhr - naechstes Vielfaches von picSec nach NTP-Zeit (10 s -> :00/:10/:20 …,
     // 30 s -> :00/:30, 60 s -> :00), +1,2 s Versatz fuer den Server (malt die Uhr zur vollen Minute). Ohne NTP wie bisher.
     s_picNext = millis() + clock_wait_ms((uint32_t)s_picSec * 1000UL, 1200UL, 2500UL);   // kurz vor dem Takt -> nicht doppelt
-    if (pic_fetch(idx)) pic_overlay(s_ovBoxN == 0);          // d14: Kaesten ausgespart -> nur bei neuer Zahl neu
+    const uint32_t tL = millis(); tap_log(9, 0, 5, s_cfg.page);          // d29t: Bild-Laden beginnt
+    const bool okL = pic_fetch(idx); tap_log(9, millis() - tL, okL ? 6 : 7, s_cfg.page);   // d29t: fertig (6) / Fehler (7) + Dauer
+    if (okL) pic_overlay(s_ovBoxN == 0);          // d14: Kaesten ausgespart -> nur bei neuer Zahl neu
 }
 
-static void draw_page() { if (s_cfg.page == 1) draw_clock_frame(); else if (s_cfg.page >= 2) draw_pic_frame(); else draw_frame(); }
+static void draw_page() { if (s_cfg.page == 1) draw_clock_frame(); else if (s_cfg.page >= 2) draw_pic_frame(); else draw_frame();
+                          if (s_nrNext) nr_show(); }   // d30: auch Dashboard (-1) und Uhr (0)
 
 // d19 "Forgot login" (User 18.11.): Code gross auf dem Display -> nur wer vor dem Geraet steht, kann den Login loeschen.
 // Der Web-Task setzt nur Merker, gezeichnet wird hier im Display-Task (SPI nur aus einer Task).
@@ -1403,7 +1497,7 @@ static void hold_tick(uint32_t holdStart, uint32_t now)
         return;
     }
     const uint32_t d = now - holdStart;
-    if (d < 3000) return;
+    if (d < 10000) return;                                // d27: Countdown erst ab 10 s (vorher 3 s) – Rueckwaerts-Druck nie im Weg
     char n[8];
     if (d < HOLD_LOGIN_MS) {
         const int32_t sec = (HOLD_LOGIN_MS - d + 999) / 1000;
@@ -1465,6 +1559,11 @@ static void display_task(void*)
             if (bp >= 2 && pic_index_for_page(bp) < 0) Serial.println("[Display] saved picture page has no URL -> dashboard");
             else { s_cfg.page = bp; s_redraw = true; }
         }
+        if (s_countUntil) {                                  // d34: Zaehlmodus – nichts anderes zeichnen
+            if ((int32_t)(millis() - s_countUntil) >= 0) { s_countUntil = 0; s_redraw = true; }
+            else { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
+        }
+        if (s_nrClearAt && (int32_t)(millis() - s_nrClearAt) >= 0) { s_nrClearAt = 0; if (s_cfg.page < 2) s_redraw = true; }   // d30
         if (s_redraw) { s_redraw = false; draw_page(); nextUpd = 0; }
         if (s_cfg.page >= 2) {                               // Bild-Seite: Bild + optional Overlay
             pic_tick();
@@ -1482,6 +1581,7 @@ static void display_task(void*)
         if (!nextUpd) nextUpd = 1;                          // 0 = "sofort" (nach s_redraw)
         const uint32_t t0 = micros();
         const int n = s_cfg.page == 1 ? update_clock() : update_fields();
+        if (s_nrClearAt) nr_paint();                        // d32: Nummer auf Dashboard/Uhr obenauf halten (NM-TV malte sie sofort zu)
         const uint32_t dt = micros() - t0;
         g_disp.updates++;
         g_disp.fields += n;
@@ -1548,6 +1648,8 @@ void display_cfg_json(JsonDocument& d)
     d["touchPin"]  = s_cfg.touchPin;
     d["touchPct"]  = s_cfg.touchPct;
     d["touchBase"] = s_touchBase;
+    d["touchPctNow"] = s_tPctNow;                     // d33: gerade gueltige (gelernte) Schwelle
+    d["touchLearnMin"] = s_tLearnAt ? (int)((millis() - s_tLearnAt) / 60000UL) : -1;   // vor wie vielen Minuten gelernt
     d["touchCal"]  = s_calEnd ? "running" : s_calMsg;
     JsonArray tr = d["touch"].to<JsonArray>();     // Rohwerte Pin 27/32/33 (Beruehren = Wert faellt)
     for (int i = 0; i < 3; i++) tr.add(s_touchRaw[i]);
@@ -1618,6 +1720,23 @@ const char* display_cfg_set(JsonDocument& j)
     if (rotate) s_rotate = true;
     s_previewEnd = millis() + 5000;    // nach dem Loslassen den Wert noch ~5 s zeigen, dann gueltiger Zustand
     return nullptr;
+}
+
+void display_taps_json(JsonDocument& d)                   // d29t: /api/taps – aelteste zuerst, danach gapMax zuruecksetzen
+{
+    static const char* Q[] = { "BOOT", "CYD-Touch", "NMTV-Touch" };
+    d["now"] = millis(); d["dirMode"] = s_dirMode; d["page"] = s_cfg.page;
+    d["gapMaxMs"] = s_tapGapMax; d["gapMaxVorMs"] = s_tapGapAt ? millis() - s_tapGapAt : 0;
+    JsonArray a = d["ev"].to<JsonArray>();
+    const uint32_t von = s_tapN > 32 ? s_tapN - 32 : 0;
+    for (uint32_t i = von; i < s_tapN; i++) {
+        const TapEv& e = s_tap[i % 32]; JsonObject o = a.add<JsonObject>();
+        o["t"] = e.t; o["quelle"] = e.src == 9 ? "Bild" : (e.src < 3 ? Q[e.src] : "?"); o["ms"] = e.dur;
+        o["was"] = e.act == 1 ? "vor" : e.act == -1 ? "zurueck" : e.act == 2 ? "Richtung" : e.act == 5 ? "laedt" :
+                   e.act == 6 ? "geladen" : e.act == 7 ? "Ladefehler" : e.act == -9 ? "verworfen (Sperre)" : "verworfen";
+        o["seite"] = String(e.p0) + "->" + String(e.p1);
+    }
+    s_tapGapMax = 0; s_tapGapAt = 0;
 }
 
 void display_preview(int percent)

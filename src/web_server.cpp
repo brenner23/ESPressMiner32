@@ -547,6 +547,10 @@ void web_task(void*)
         if (const char* err = display_cfg_set(j)) { s_server.send(400, "text/plain", err); return; }
         s_server.send(200, "text/plain", "Saved");
     });
+    if (false) s_server.on("/api/taps", HTTP_GET, [] {       // d29t: Debug – letzte Tipp-Ereignisse (d32: aus)
+        JsonDocument d; display_taps_json(d); String out; serializeJson(d, out);
+        s_server.send(200, "application/json", out);
+    });
     s_server.on("/api/display/preview", HTTP_GET, [] {      // Vorlage: /brightness?value=
         display_preview(s_server.arg("value").toInt());
         s_server.send(200, "text/plain", "OK");

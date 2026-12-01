@@ -297,12 +297,12 @@ async function dLoad(statusOnly){let d;try{const r=await fetch('/api/display');i
  $('d_from').value=d.nightFrom;$('d_to').value=d.nightTo}
 let PD={},PICPAGE=null;   // d25: Seite aus der JSON (0 Dashboard, 1 Uhr, 2.. Bild), wird mit Save gesetzt
 async function openPics(){let d;try{d=await(await fetch('/api/display')).json()}catch(e){return}PD=d;
- $('piclist').innerHTML=(d.pics||[]).map((u,i)=>'<div class="fld"><label>Picture '+(i+1)+'</label><div class="scanrow"><input id="pu'+i+'" maxlength="200" placeholder="http://192.168.0.99/sensors/..." value="'+(u||'').replace(/"/g,'&quot;')+'"><button type="button" class="scanbtn" title="Show this picture now" onclick="showPic('+i+')">&#9654;</button></div></div>').join('');
+ PN=(d.pics||[]).length||10;$('piclist').innerHTML=(d.pics||[]).map((u,i)=>'<div class="fld"><label>Picture '+(i+1)+'</label><div class="scanrow"><input id="pu'+i+'" maxlength="200" placeholder="http://192.168.0.99/sensors/..." value="'+(u||'').replace(/"/g,'&quot;')+'"><button type="button" class="scanbtn" title="Show this picture now" onclick="showPic('+i+')">&#9654;</button></div></div>').join('');
  PICPAGE=null;$('p_sec').value=d.picSec||60;$('p_ov').checked=!!d.picOv;$('pstat').style.color='';$('pstat').textContent=d.picMsg||'';$('pov').classList.add('open')}
-async function savePics(){const urls=[];for(let i=0;i<10;i++){const e=$('pu'+i);urls.push(e?e.value.trim():'')}
+let PN=10;async function savePics(){const urls=[];for(let i=0;i<PN;i++){const e=$('pu'+i);urls.push(e?e.value.trim():'')}
  const st=$('pstat');try{const r=await fetch('/api/display',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({pics:urls,picSec:parseInt($('p_sec').value)||60,picOv:$('p_ov').checked},PICPAGE!==null?{page:PICPAGE}:{}))});PICPAGE=null;
  st.textContent=r.ok?'Saved':await r.text()}catch(e){st.textContent='Saving failed'}}
-function picUrls(){const u=[];for(let i=0;i<10;i++){const e=$('pu'+i);u.push(e?e.value.trim():'')}return u}
+function picUrls(){const u=[];for(let i=0;i<PN;i++){const e=$('pu'+i);u.push(e?e.value.trim():'')}return u}
 // Geraetetyp der Datei: NM-TV / CYD quer / CYD hochkant - eine Datei passt nur auf denselben Typ
 function picDev(){const b=PD.board||'';return b.startsWith('CYD')?b+(PD.rotation%2?' landscape':' portrait'):b}
 function picExport(){const j={espressminer_pictures:1,device:picDev(),pics:picUrls().filter(x=>x),picSec:parseInt($('p_sec').value)||60,picOv:$('p_ov').checked,page:PD.page|0,ip:location.hostname};
@@ -314,10 +314,10 @@ function picImport(inp){const f=inp.files[0];inp.value='';if(!f)return;const r=n
  try{j=JSON.parse(r.result)}catch(e){picRefuse('Not a JSON file');return}
  if(!j||!j.espressminer_pictures||!Array.isArray(j.pics)){picRefuse('Not a picture file from ESPressMiner32');return}
  if(j.device!==picDev()){picRefuse('Wrong device: this file is for "'+j.device+'", this display is "'+picDev()+'"');return}
- for(let i=0;i<10;i++){const e=$('pu'+i);if(e)e.value=j.pics[i]||''}
+ for(let i=0;i<PN;i++){const e=$('pu'+i);if(e)e.value=j.pics[i]||''}
  if(j.picSec)$('p_sec').value=j.picSec;if(typeof j.picOv==='boolean')$('p_ov').checked=j.picOv;PICPAGE=Number.isInteger(j.page)?j.page:null;
- st.innerHTML='Loaded '+Math.min(j.pics.length,10)+' link(s) - press <b>Save</b>.'};r.readAsText(f)}
-async function showPic(i){const urls=[];for(let k=0;k<10;k++){const e=$('pu'+k);urls.push(e?e.value.trim():'')}
+ st.innerHTML='Loaded '+Math.min(j.pics.length,PN)+' link(s) - press <b>Save</b>.'};r.readAsText(f)}
+async function showPic(i){const urls=[];for(let k=0;k<PN;k++){const e=$('pu'+k);urls.push(e?e.value.trim():'')}
  if(!urls[i]){$('pstat').textContent='Empty';return}let page=2;for(let k=0;k<i;k++)if(urls[k])page++;
  await fetch('/api/display',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pics:urls,page:page})});
  setTimeout(async()=>{try{const d=await(await fetch('/api/display')).json();$('pstat').textContent=d.picMsg||''}catch(e){}},4000)}
