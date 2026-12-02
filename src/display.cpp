@@ -1379,11 +1379,17 @@ static void pic_overlay(bool force)
         if (!force && !strcmp(key, s_ovLast)) return;
         strlcpy(s_ovLast, key, sizeof(s_ovLast));
         s_ovBoxN = 0;
+        // d35 (User 03.12.: 1035 -> 985 zeigte "9855"): Kasten nie schmaler als 4 Stellen und nie schmaler als zuletzt,
+        // sonst bleibt die weggefallene Ziffer auf dem Bild stehen. Neu geladenes Bild (force) -> wieder von vorn.
+        static int16_t sHW = 0, sBW = 0;
+        if (force) { sHW = 0; sBW = 0; }
+        const int16_t w4 = gfx_width("8888", &DSEG7B9pt7b);
         const int16_t wh = gfx_width(h, &DSEG7B9pt7b), wb = gfx_width(b, &DSEG7B9pt7b);
-        OvTxt a = { h, &DSEG7B9pt7b, 3, 18, C_GREEN };
-        ov_push(0, 0, wh + 6, 21, &a, 1);
+        sHW = max(sHW, max(wh, w4)); sBW = max(sBW, wb);
+        OvTxt a = { h, &DSEG7B9pt7b, (int16_t)(3 + sHW - wh), 18, C_GREEN };
+        ov_push(0, 0, sHW + 6, 21, &a, 1);                          // Zahl rechts buendig im Kasten (Einer bleiben stehen), vorne schwarz
         a = { b, &DSEG7B9pt7b, (int16_t)(s_w - wb - 3), 18, C_ACCENT };
-        ov_push(s_w - wb - 6, 0, wb + 6, 21, &a, 1);
+        ov_push(s_w - sBW - 6, 0, sBW + 6, 21, &a, 1);              // Zahl rechts buendig, links davon schwarz
         return;
     }
     char h[12], b[12], key[24];
