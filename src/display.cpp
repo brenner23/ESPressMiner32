@@ -1061,6 +1061,8 @@ static const uint16_t PIC_BLACK = 0x0000;              // Bild-Seiten: echtes Sc
 static String   s_picUrl[PIC_MAX];
 static uint16_t s_picSec = 60;
 static bool     s_picOv  = false;                      // Overlay kH/s + Bloecke oben auf den Bildern (User)
+static bool     s_picDash = false;                     // d36: Bildwaehler auf dem Web-Dashboard (ab Werk aus, User 03.12.)
+static bool     s_picRk   = false;                     // d36: Rechtsklick auf Bild-Kachel = Link einstellen (ab Werk aus)
 static char     s_ovLast[48] = "";
 // d14 (User 18.11.): Kaesten, die gerade auf dem Bild stehen -> beim Neuladen des Bildes dort NICHT malen,
 // Zahl bleibt stehen und wird nur bei Aenderung neu geschrieben (keine Bewegung im Augenwinkel). 0 = keine gueltig.
@@ -1079,6 +1081,8 @@ static void pics_load()
     for (int i = 0; i < PIC_MAX; i++) { char k[6]; snprintf(k, sizeof(k), "u%d", i); s_picUrl[i] = p.getString(k, ""); }
     s_picSec = p.getUShort("sec", 60);
     s_picOv  = p.getBool("ov", false);
+    s_picDash = p.getBool("dash", false);
+    s_picRk   = p.getBool("rk", false);
     p.end();
     if (s_picSec < 5 || s_picSec > 3600) s_picSec = 60;
 }
@@ -1090,6 +1094,8 @@ static void pics_save()
     for (int i = 0; i < PIC_MAX; i++) { char k[6]; snprintf(k, sizeof(k), "u%d", i); p.putString(k, s_picUrl[i]); }
     p.putUShort("sec", s_picSec);
     p.putBool("ov", s_picOv);
+    p.putBool("dash", s_picDash);
+    p.putBool("rk", s_picRk);
     p.end();
 }
 
@@ -1650,6 +1656,8 @@ void display_cfg_json(JsonDocument& d)
     d["picSec"]    = s_picSec;
     d["picMsg"]    = s_picMsg;
     d["picOv"]     = s_picOv;
+    d["picDash"]   = s_picDash;
+    d["picRk"]     = s_picRk;
 #if !defined(BOARD_CYD)
     d["touchPin"]  = s_cfg.touchPin;
     d["touchPct"]  = s_cfg.touchPct;
@@ -1690,7 +1698,7 @@ const char* display_cfg_set(JsonDocument& j)
 #endif
     if (j["nightFrom"].is<const char*>() && !parse_hhmm(j["nightFrom"], c.nightFrom)) return "Night from: use HH:MM";
     if (j["nightTo"].is<const char*>()   && !parse_hhmm(j["nightTo"], c.nightTo))     return "Night to: use HH:MM";
-    if (j["page"].is<int>())     { c.page = constrain((int)j["page"], 0, 11); s_bootPage = -1; }   // Web-Wahl schlaegt Startumweg
+    if (j["page"].is<int>())     { c.page = constrain((int)j["page"], 0, 1 + PIC_MAX); s_bootPage = -1; }   // Web-Wahl schlaegt Startumweg · d38: bis Bild 20 (vorher fest 11 = Bild 10)
     if (j["ckRight"].is<int>())  c.ckRight  = constrain((int)j["ckRight"], 0, 1);
     if (j["ckBottom"].is<int>()) c.ckBottom = constrain((int)j["ckBottom"], 0, 1);
 #if !defined(BOARD_CYD)
@@ -1716,6 +1724,12 @@ const char* display_cfg_set(JsonDocument& j)
     }
     if (j["picSec"].is<int>()) { s_picSec = constrain((int)j["picSec"], 5, 3600); picsChanged = true; }
     if (j["picOv"].is<bool>()) { s_picOv = j["picOv"]; picsChanged = true; s_ovLast[0] = 0; s_ovBoxN = 0; }
+    // d36: Schalter fuer den Web-Bildwaehler - nur speichern, Bild auf dem Display bleibt wie es ist
+    bool flagsChanged = false;
+    if (j["picDash"].is<bool>()) { s_picDash = j["picDash"]; flagsChanged = true; }
+    if (j["picRk"].is<bool>())   { s_picRk   = j["picRk"];   flagsChanged = true; }
+    if (flagsChanged && !picsChanged) pics_save();
+    if (j["reload"].is<bool>() && j["reload"]) s_picNext = 0;   // d36: Knopf "neu laden" im Bildwaehler
     if (picsChanged) { pics_save(); s_picNext = 0; if (c.page >= 2 && pic_index_for_page(c.page) < 0) c.page = 0; }
     const bool redraw = c.design != s_cfg.design || c.page != s_cfg.page ||
                         c.ckRight != s_cfg.ckRight || c.ckBottom != s_cfg.ckBottom;

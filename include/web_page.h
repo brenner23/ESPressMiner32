@@ -91,6 +91,32 @@ border-radius:8px;padding:9px 10px;font-size:14px}
 .tog input:checked+.sw2{background:var(--accent)}.tog input:checked+.sw2::after{left:23px}
 .tog input:focus-visible+.sw2{box-shadow:0 0 0 3px rgba(61,139,253,.3)}
 .dstat{color:var(--dim);font-size:12.5px;margin-top:8px}
+/* d36: Bildwaehler auf dem Dashboard (wie MiniTV 5.0025) - Vorschaubilder holt der Browser direkt vom Bildserver (png=1) */
+.pick{display:flex;gap:8px;align-items:center;margin-top:10px}
+.pick select{flex:1;min-width:0;background:var(--field);color:var(--txt);border:1px solid var(--ibd);border-radius:8px;padding:9px 10px;font-size:14px}
+.pick button{background:var(--field);color:var(--accent);border:1px solid var(--ibd);border-radius:8px;padding:8px 13px;cursor:pointer;font-size:14px;font-weight:600}
+.pick button:hover{border-color:var(--accent)}
+.sel{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+@media(max-width:760px){.sel{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:440px){.sel{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pg{min-width:0;background:var(--field);border:0;border-top:4px solid var(--line);border-radius:12px;padding:10px 8px;cursor:pointer;color:var(--txt);text-align:center;box-shadow:0 1px 3px var(--shadow);font:inherit;transition:.12s}
+.pg:hover{border-top-color:var(--accent)}
+.pg.act{border-top-color:var(--accent);outline:2px solid var(--accent)}
+.pg b{display:flex;align-items:center;justify-content:center;font-size:40px;aspect-ratio:1;width:100%;max-width:200px;margin:0 auto 8px;background:#000;border-radius:8px;overflow:hidden}
+.pg img,.pg canvas{width:100%;height:100%;display:block;object-fit:contain}
+.pg span{display:block;font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg small{display:block;color:var(--dim);font-size:11.5px;margin-top:2px}
+.rk{position:fixed;z-index:9999;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.5);font-size:13px;color:var(--txt);max-width:440px}
+.rk .kopf{color:var(--dim);font-size:12px;padding:0 2px 6px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.rk .einst{display:grid;grid-template-columns:auto 1fr auto;gap:5px 8px;align-items:center;min-width:330px}
+.rk .n{color:var(--dim);font-size:11.5px}.rk .n b{color:var(--txt);font-weight:600}
+.rk input[type=text],.rk input[type=number],.rk select{background:var(--field);color:var(--txt);border:1px solid var(--ibd);border-radius:6px;padding:3px 6px;font:inherit;width:100%;box-sizing:border-box}
+.rk input[type=range]{width:100%;accent-color:var(--accent)}
+.rk .w{color:var(--accent);min-width:4.5em;text-align:right;font-size:12px;font-variant-numeric:tabular-nums}
+.rk .url{grid-column:1/-1;color:var(--dim);font-size:11px;word-break:break-all}
+.rk .kn{grid-column:1/-1;display:flex;gap:6px;justify-content:flex-end;padding-top:6px}
+.rk .kn button{background:var(--field);border:1px solid var(--line);color:var(--txt);border-radius:7px;padding:4px 12px;cursor:pointer;font:inherit}
+.rk .kn button.ok{border-color:var(--accent);color:var(--accent)}
 </style></head><body>
 <div class="top">
  <h1 id="mn">ESP32 Miner</h1>
@@ -104,6 +130,12 @@ border-radius:8px;padding:9px 10px;font-size:14px}
  <div class="card"><div class="lbl">Uptime</div><div class="val" id="up">-</div><div class="sub" id="tot">-</div></div>
 </div>
 <div class="wide"><div class="lbl">Hashrate history (10 min)</div><canvas id="cv"></canvas></div>
+<div class="wide" id="fbox" style="display:none">
+ <div class="lbl">Show on the display</div>
+ <div class="pick"><button type="button" title="Previous" onclick="step(-1)">&#9664;</button><select id="f_dd" onchange="go(parseInt(this.value))"></select><button type="button" title="Next" onclick="step(1)">&#9654;</button><button type="button" title="Reload the picture now" onclick="dPost({reload:true})">&#8635;</button></div>
+ <div class="dstat" id="f_msg"></div>
+ <div class="sel" id="f_sel" style="margin-top:14px"></div>
+</div>
 <div class="wide"><table>
  <tr><td>Pool (<span id="pname">-</span>)</td><td><span class="dot" id="pd"></span><span id="pool">-</span> <button id="swbtn" class="swbtn" style="display:none" onclick="switchPool()" title="Swap Primary and Secondary Pool - saved permanently, no restart">&#8645; Swap pools (saved)</button></td></tr>
  <tr><td>Worker</td><td id="user">-</td></tr>
@@ -126,6 +158,8 @@ border-radius:8px;padding:9px 10px;font-size:14px}
   <div id="piclist"></div>
   <div class="fld"><label for="p_sec">Reload the picture on screen every N seconds (5 &ndash; 3600, in step with the clock: 5/10/15/20/30/60 start at second 0)</label><input id="p_sec" type="number" min="5" max="3600" value="60"></div>
   <div class="fld"><label class="tog">Show hashrate + blocks on top of the pictures<input type="checkbox" id="p_ov"><span class="sw2"></span></label></div>
+  <div class="fld"><label class="tog">Picture picker on the dashboard (previews, only if pictures are set)<input type="checkbox" id="p_dash"><span class="sw2"></span></label></div>
+  <div class="fld"><label class="tog">Right click on a picture tile: adjust the link (time range, format &hellip;)<input type="checkbox" id="p_rk"><span class="sw2"></span></label></div>
   <div class="dstat" id="pstat"></div>
  </div>
  <div class="mfoot">
@@ -298,10 +332,10 @@ async function dLoad(statusOnly){let d;try{const r=await fetch('/api/display');i
 let PD={},PICPAGE=null;   // d25: Seite aus der JSON (0 Dashboard, 1 Uhr, 2.. Bild), wird mit Save gesetzt
 async function openPics(){let d;try{d=await(await fetch('/api/display')).json()}catch(e){return}PD=d;
  PN=(d.pics||[]).length||10;$('piclist').innerHTML=(d.pics||[]).map((u,i)=>'<div class="fld"><label>Picture '+(i+1)+'</label><div class="scanrow"><input id="pu'+i+'" maxlength="200" placeholder="http://192.168.0.99/sensors/..." value="'+(u||'').replace(/"/g,'&quot;')+'"><button type="button" class="scanbtn" title="Show this picture now" onclick="showPic('+i+')">&#9654;</button></div></div>').join('');
- PICPAGE=null;$('p_sec').value=d.picSec||60;$('p_ov').checked=!!d.picOv;$('pstat').style.color='';$('pstat').textContent=d.picMsg||'';$('pov').classList.add('open')}
+ PICPAGE=null;$('p_sec').value=d.picSec||60;$('p_ov').checked=!!d.picOv;$('p_dash').checked=!!d.picDash;$('p_rk').checked=!!d.picRk;$('pstat').style.color='';$('pstat').textContent=d.picMsg||'';$('pov').classList.add('open')}
 let PN=10;async function savePics(){const urls=[];for(let i=0;i<PN;i++){const e=$('pu'+i);urls.push(e?e.value.trim():'')}
- const st=$('pstat');try{const r=await fetch('/api/display',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({pics:urls,picSec:parseInt($('p_sec').value)||60,picOv:$('p_ov').checked},PICPAGE!==null?{page:PICPAGE}:{}))});PICPAGE=null;
- st.textContent=r.ok?'Saved':await r.text()}catch(e){st.textContent='Saving failed'}}
+ const st=$('pstat');try{const r=await fetch('/api/display',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({pics:urls,picSec:parseInt($('p_sec').value)||60,picOv:$('p_ov').checked,picDash:$('p_dash').checked,picRk:$('p_rk').checked},PICPAGE!==null?{page:PICPAGE}:{}))});PICPAGE=null;
+ st.textContent=r.ok?'Saved':await r.text();TKEY='';fLoad()}catch(e){st.textContent='Saving failed'}}
 function picUrls(){const u=[];for(let i=0;i<PN;i++){const e=$('pu'+i);u.push(e?e.value.trim():'')}return u}
 // Geraetetyp der Datei: NM-TV / CYD quer / CYD hochkant - eine Datei passt nur auf denselben Typ
 function picDev(){const b=PD.board||'';return b.startsWith('CYD')?b+(PD.rotation%2?' landscape':' portrait'):b}
@@ -325,7 +359,95 @@ function dSeg(id,key,val,names){$(id).innerHTML=names.map((n,i)=>'<button type="
 async function pSave(o){const m=$('pmsg');
  try{const r=await fetch('/api/persist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)});m.textContent=r.ok?'Saved':await r.text()}catch(e){m.textContent='Saving failed'}}
 dSlider('d_day','dayBri');dSlider('d_ngt','nightBri');
-fetch('/api/display').then(r=>{if(r.ok)$('picbtn').style.display=''}).catch(()=>{});
+// --- d36: Bildwaehler auf dem Dashboard (Vorlage MiniTV 5.0025). Kostet den Miner nichts: Vorschaubilder holt der
+// Browser selbst vom Bildserver (png=1), Dashboard/Uhr zeichnet der Browser nach. /api/display nur alle 12 s und nur wenn sichtbar.
+let D={},PP=[],TKEY='',LS={},fN=0;
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function lab(u){if(!u)return'';let m=u.match(/[?&]titel=([^&]*)/);if(m){try{return decodeURIComponent(m[1].replace(/\+/g,' '))}catch(e){return m[1]}}
+ let p=u.replace(/^https?:\/\/[^\/]*/,'');let q=p.indexOf('?');let f=(q<0?p:p.slice(0,q)).split('/').pop()||p;return q<0?f:f+p.slice(q,q+12)}
+function thumb(u){let v=u.replace(/([?&])png=0\b/,'$1png=1');if(v===u)v+=(/[?&]$/.test(u)?'':(u.includes('?')?'&':'?'))+'png=1';return v}
+function isCyd(){return(D.board||'').startsWith('CYD')}
+function fWide(){return isCyd()&&D.rotation%2===1}
+async function fLoad(){try{const r=await fetch('/api/display',{cache:'no-store'});if(!r.ok)return;D=await r.json();$('picbtn').style.display='';front()}catch(e){}}
+async function dPost(o){const fm=$('f_msg');try{const r=await fetch('/api/display',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)});
+ if(!r.ok){fm.textContent=await r.text();fm.style.color='var(--red)';return false}fm.style.color=''}catch(e){fm.textContent='No connection';return false}
+ await fLoad();setTimeout(fLoad,4000);return true}
+// Seiten wie am Display: 0 Dashboard, 1 Uhr, 2.. = n-te belegte Bild-URL
+function pages(){const P=[{p:0,cv:'dash',i:'⛏',t:'Dashboard',sub:'hashrate, shares'},{p:1,cv:'clock',i:'\u{1F552}',t:'Clock',sub:'time, '+(D.ckRight?'dollar':'blocks')}];
+ let n=0;(D.pics||[]).forEach((u,i)=>{if(u){P.push({p:2+n,slot:i,i:String(i+1),img:thumb(u),t:lab(u),sub:'Picture '+(i+1)});n++}});
+ P.forEach(x=>x.act=x.p===D.page);PP=P;return P}
+function go(i){const x=PP[i];if(x)dPost({page:x.p})}
+function step(k){const P=pages();let i=P.findIndex(x=>x.act);i=(i+k+P.length)%P.length;go(i)}
+function prv(c,k){const g=c.getContext('2d'),W=c.width,H=c.height,ds=DESIGNS[D.design|0]||DESIGNS[0],p=n=>String(n).padStart(2,'0');
+ g.fillStyle=ds[1];g.fillRect(0,0,W,H);g.textAlign='center';g.textBaseline='middle';
+ if(k==='dash'){g.fillStyle=ds[3];g.font='700 22px sans-serif';g.fillText(LS.minerName||'ESP32 Miner',W/2,34);
+  g.fillStyle=ds[2];g.fillRect(14,64,W-28,96);g.fillStyle=ds[4];g.font='700 54px sans-serif';g.fillText(LS.hashrate?LS.hashrate.toFixed(0):'-',W/2,106);
+  g.fillStyle=ds[5];g.font='600 18px sans-serif';g.fillText('kH/s',W/2,146);
+  g.fillStyle=ds[3];g.font='600 18px sans-serif';g.fillText((LS.rejected|0)+'/'+(LS.accepted|0)+' shares',W/2,196)}
+ else{const d=new Date();g.fillStyle=ds[3];g.font='700 76px sans-serif';g.fillText(p(d.getHours())+':'+p(d.getMinutes()),W/2,H/2-12);
+  g.fillStyle=ds[5];g.font='600 20px sans-serif';g.fillText(p(d.getDate())+'.'+p(d.getMonth()+1)+'.'+d.getFullYear(),W/2,H/2+52)}}
+function front(){const has=(D.pics||[]).some(u=>u);$('fbox').style.display=D.picDash&&has?'':'none';if(!D.picDash||!has)return;
+ const P=pages(),cur=P.find(x=>x.act)||{},cw=fWide()?320:240;
+ $('f_dd').innerHTML=P.map((x,i)=>'<option value="'+i+'"'+(x.act?' selected':'')+'>'+esc(x.t+' · '+x.sub)+'</option>').join('');
+ const key=P.map(x=>x.t+x.sub+(x.img||'')).join('|')+D.picRk+cw;
+ if(key!==TKEY){TKEY=key;$('f_sel').innerHTML=P.map((x,i)=>'<button type="button" class="pg" onclick="go('+i+')"'+(x.img&&D.picRk?' oncontextmenu="rk(event,'+i+')" title="Right click: adjust the link (time range, format …)"':'')+'><b>'+(x.img?'<img src="'+esc(x.img)+'" alt="'+x.i+'" loading="lazy" onerror="this.replaceWith(this.alt)">':'<canvas width="'+cw+'" height="240" data-k="'+x.cv+'"></canvas>')+'</b><span>'+esc(x.t)+'</span><small>'+esc(x.sub)+'</small></button>').join('')}
+ [...$('f_sel').children].forEach((e,i)=>e.classList.toggle('act',!!(P[i]&&P[i].act)));
+ $('f_sel').querySelectorAll('canvas').forEach(c=>prv(c,c.dataset.k));
+ const fm=$('f_msg'),pm=D.page>=2;fm.style.color=pm&&D.picMsg&&!/ OK$/.test(D.picMsg)?'var(--red)':'';
+ fm.textContent=pm?(D.picMsg||(cur.sub+': '+cur.t)):'On screen: '+(cur.t||'-')}
+// Rechtsklick auf eine Bild-Kachel -> Schalter der URL (gleiche Tabelle wie MiniTV / Panel-2 auf .99). CYD: Format + Ausrichtung immer waehlbar.
+const SCH={R:{a:'l',x:'Orientation',w:[['V','landscape'],['H','portrait (CYD)']],s:'V'},t:{a:'l',frei:1,x:'Time range (or e.g. 15m, 2h, 5d)',w:[['10','10 min'],['30','30 min'],['1h','1 h'],['3h','3 h'],['6h','6 h'],['12h','12 h'],['treffer','hits']],s:'10'},
+ s:{a:'r',x:'Start (hour)',min:-1,max:23,s:'-1',z:v=>+v<0?'rolling':v+':00'},ip:{a:'z',x:'Miner (last IP digit)',min:1,max:254},
+ punkte:{a:'h',x:'show single shares',s:'1'},fein:{a:'h',x:'only shares since count start',s:'0'},dotted:{a:'h',x:'dotted line',s:'0'},
+ bester:{a:'h',x:'blue best-value line',s:'0'},ecken:{a:'h',x:'corners free (miner boxes)',s:'1'},geist:{a:'h',x:'ghost segments',s:'1'},
+ nm:{a:'l',x:'Top strip',w:[['0','normal'],['1','room for miner boxes'],['2','big heading']],s:'0'},cyd:{a:'l',x:'Format',w:[['1','320×240 (CYD wide)'],['0','240×240']],s:'1'},
+ min:{a:'z',x:'Scale min'},max:{a:'z',x:'Scale max'},ticks:{a:'z',x:'Scale ticks'},days:{a:'z',x:'Days'},titel:{a:'t',x:'Heading'}};
+const SCH_INT=['png','_t','ts'],SCH_STD=['t','titel','min','max','ticks','cyd','R','nm'],SCH_KURVE=['ip','t','s','punkte','fein','dotted','bester'];
+const SCH_TG={a:'l',frei:1,x:'Time range (or e.g. 15m, 2h, 5d)',w:[['10','10 min'],['30','30 min'],['1h','1 h'],['3h','3 h'],['6h','6 h'],['12h','12 h'],['1d','1 day'],['2d','2 days'],['3d','3 days'],['7d','7 days'],['14d','14 days'],['30d','30 days'],['heute','today 0–24']],s:'1d'},
+ SCH_TG_RE=/(heizung_MixAnalog|tasmoread_|RadioACT_MixAnalog|FunPoolMix)[^\/]*\.php$/;
+function rkZu(){document.querySelectorAll('.rk').forEach(m=>m.remove())}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.rk'))rkZu()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')rkZu()});
+function rk(ev,i){const x=PP[i];if(!x||!x.img||!D.picRk)return;ev.preventDefault();rkZu();
+ const slot=x.slot,alt=(D.pics||[])[slot];if(!alt)return;let u;try{u=new URL(alt)}catch(e){return}
+ const img=$('f_sel').children[i].querySelector('img'),kurve=/miner_kurve\.php$/.test(u.pathname),tage=SCH_TG_RE.test(u.pathname),SD=k=>k==='t'&&tage?SCH_TG:SCH[k],ALT=k=>/^\d+$/.test(k)||k==='days'||k==='T';
+ const namen=[...new Set([...(tage?SCH_STD:[]),...u.searchParams.keys(),...(kurve?SCH_KURVE:[]),...(isCyd()?['cyd','R']:[])])].filter(k=>!SCH_INT.includes(k)&&!(tage&&ALT(k))&&(SD(k)||u.searchParams.get(k)!=='')),wv={};
+ namen.forEach(k=>wv[k]=u.searchParams.has(k)?u.searchParams.get(k):null);
+ // CYD ohne cyd= in der URL: gilt als 240x240 (so liefert der Server dann auch)
+ if(isCyd()&&wv.cyd==null)wv.cyd='0';
+ if(tage&&wv.t==null){const q=u.searchParams,n=[...q.keys()].find(k=>/^\d+$/.test(k));wv.t=q.get('T')==='2'?'heute':(q.get('days')||n||'1')+'d'}
+ const neu=()=>{const y=new URL(alt);if(tage)[...y.searchParams.keys()].filter(ALT).forEach(k=>y.searchParams.delete(k));for(const k of namen){const v=wv[k],d=SD(k)&&SD(k).s;
+  if(v==null||v===''||(!y.searchParams.has(k)&&(v===d||(k==='cyd'&&v==='0'))))y.searchParams.delete(k);else y.searchParams.set(k,v)}return y.toString().replace(/%2C/g,',').replace(/([?&][^=&]+)=(?=&|$)/g,(q,k)=>u.searchParams.get(k.slice(1))===''&&!alt.includes(k+'=')?k:q)};
+ const m=document.createElement('div');m.className='rk';m.style.left=Math.max(4,Math.min(ev.clientX,innerWidth-450))+'px';m.style.top=Math.max(4,Math.min(ev.clientY,innerHeight-430))+'px';
+ m.innerHTML='<div class="kopf">&#9881; Adjust · Picture '+(slot+1)+' · '+esc(lab(alt))+'</div>';
+ const g=document.createElement('div');g.className='einst';m.append(g);
+ const uz=document.createElement('div');uz.className='url';uz.textContent=alt;let pv=null;
+ const vor=()=>{const n=neu();uz.textContent=n;clearTimeout(pv);pv=setTimeout(()=>{if(img)img.src=thumb(n)},350)};
+ for(const k of namen){const d=SD(k)||{a:'t',x:''},v=wv[k]??d.s??'';
+  const n=document.createElement('div');n.className='n';n.innerHTML='<b>'+esc(k)+'</b>'+(d.x?'<br>'+d.x:'');
+  let el,w=document.createElement('div');w.className='w';
+  if(d.a==='h'){el=document.createElement('input');el.type='checkbox';el.checked=String(v)==='1';el.onchange=()=>{wv[k]=el.checked?'1':'0';vor()}}
+  else if(d.a==='r'){el=document.createElement('input');el.type='range';el.min=d.min;el.max=d.max;el.value=v;w.textContent=d.z?d.z(v):v;
+   el.oninput=()=>{wv[k]=el.value;w.textContent=d.z?d.z(el.value):el.value;vor()}}
+  else if(d.a==='l'&&d.frei){el=document.createElement('input');el.type='text';el.value=v;el.placeholder='e.g. 15m';el.style.width='100%';
+   const dl=document.createElement('datalist');dl.id='rk_dl_'+k;
+   const fill=x=>{dl.innerHTML='';const n=/^\d+$/.test(x)?x:'';const l=n?[[n,n+' min'],[n+'h',n+' h'],[n+'d',n+(n==='1'?' day':' days')]]:d.w;
+    for(const[a,b]of l){const op=document.createElement('option');op.value=a;op.label=b;dl.append(op)}};fill('');
+   el.setAttribute('list',dl.id);w.append(dl);const lb=()=>{const t=el.value.trim(),o=d.w.find(q=>q[0]===t)||(/^\d+$/.test(t)?[t,t+' min']:/^\d+h$/.test(t)?[t,parseInt(t)+' h']:/^\d+[dt]$/.test(t)?[t,parseInt(t)+' days']:/^\d+m$/.test(t)?[t,parseInt(t)+' min']:null);w.firstChild&&w.firstChild.nodeType===3&&w.firstChild.remove();w.prepend(o?o[1]:'')};lb();
+   el.onfocus=()=>{el.dataset.alt=el.value;el.value=''};el.onblur=()=>{if(!el.value.trim())el.value=el.dataset.alt||''};
+   el.oninput=()=>{const x=el.value.trim().toLowerCase();fill(x);if(x){wv[k]=x;lb();vor()}}}
+  else if(d.a==='l'){el=document.createElement('select');const o=[...d.w];if(v&&!o.some(q=>q[0]===v))o.unshift([v,v]);
+   for(const[a,b]of o){const op=document.createElement('option');op.value=a;op.textContent=b;el.append(op)}el.value=v;el.onchange=()=>{wv[k]=el.value;vor()}}
+  else{el=document.createElement('input');el.type=d.a==='z'?'number':'text';if(d.min!=null)el.min=d.min;if(d.max!=null)el.max=d.max;el.value=v;el.oninput=()=>{wv[k]=el.value;vor()}}
+  g.append(n,el,w)}
+ if(!namen.length)g.innerHTML='<div class="n">This link has no switches.</div>';
+ g.append(uz);const kn=document.createElement('div');kn.className='kn';
+ const ab=document.createElement('button');ab.type='button';ab.textContent='Cancel';
+ const ok=document.createElement('button');ok.type='button';ok.className='ok';ok.textContent='Apply';
+ ab.onclick=()=>{if(img)img.src=thumb(alt);rkZu()};
+ ok.onclick=async()=>{const p=(D.pics||[]).slice();p[slot]=neu();rkZu();TKEY='';if(await dPost({pics:p,page:x.p})){$('f_msg').textContent='✔ Picture '+(slot+1)+' saved and shown on the display'}};
+ kn.append(ab,ok);g.append(kn);document.body.append(m)}
+fLoad();
 async function saveCfg(){const m=$('cmsg'),b=$('csave');
  const body={minerName:$('c_name').value,hostname:$('c_host').value,wifiSsid:$('c_ssid').value,wifiPass:$('c_wpass').value,
  wifiSsid2:$('c_ssid2').value,wifiPass2:$('c_wpass2').value,
@@ -402,7 +524,7 @@ function draw(h){lastHist=h;const c=$('cv'),r=devicePixelRatio||1,w=c.clientWidt
  x.beginPath();h.forEach((v,i)=>{const px=40+(w-40)*i/(h.length-1),py=H-18-(H-26)*v/mx;i?x.lineTo(px,py):x.moveTo(px,py)});
  x.strokeStyle=acc;x.lineWidth=2;x.stroke();x.lineTo(w,H-18);x.lineTo(40,H-18);x.closePath();
  x.fillStyle=acc+'22';x.fill()}
-async function tick(){try{const s=await(await fetch('/api/stats')).json();
+async function tick(){try{const s=await(await fetch('/api/stats')).json();LS=s;if($('fbox').style.display!=='none'){if(++fN%4===0)fLoad();else $('f_sel').querySelectorAll('canvas').forEach(c=>prv(c,c.dataset.k))}
  if(s.minerName){$('mn').textContent=s.minerName;document.title=s.minerName}
  $('hr').textContent=s.hashrate.toFixed(1);$('avg').textContent=s.average.toFixed(1);
  const tot=s.accepted+s.rejected;$('sh').textContent=s.rejected+'/'+s.accepted+'/'+(tot?s.accepted*100/tot:100).toFixed(1)+'%';
