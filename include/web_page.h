@@ -157,7 +157,14 @@ border-radius:8px;padding:9px 10px;font-size:14px}
   Format: 240&times;240 RGB565 (CYD landscape also 320&times;240), <b>http://</b> only, without <code>png=1</code>.</p>
   <div id="piclist"></div>
   <div class="fld"><label for="p_sec">Reload the picture on screen every N seconds (5 &ndash; 3600, in step with the clock: 5/10/15/20/30/60 start at second 0)</label><input id="p_sec" type="number" min="5" max="3600" value="60"></div>
-  <div class="fld"><label class="tog">Show hashrate + blocks on top of the pictures<input type="checkbox" id="p_ov"><span class="sw2"></span></label></div>
+  <div class="fld"><div style="font-size:14px;margin-bottom:6px">Show on the pictures (as on the display):</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;border:1px solid var(--ibd);border-radius:8px;padding:8px 10px">
+  <label class="tog" style="flex-direction:row-reverse;justify-content:flex-end;gap:8px">Hashrate<input type="checkbox" id="p_ov"><span class="sw2"></span></label>
+  <label class="tog" style="justify-content:flex-end;gap:8px">Blocks<input type="checkbox" id="p_blk"><span class="sw2"></span></label>
+  <div style="grid-column:1/3;text-align:center;color:var(--dim);font-size:12px;padding:14px 0">picture</div>
+  <label class="tog" style="flex-direction:row-reverse;justify-content:flex-end;gap:8px">Time<input type="checkbox" id="p_clk"><span class="sw2"></span></label>
+  <label class="tog" style="justify-content:flex-end;gap:8px">Best<input type="checkbox" id="p_best"><span class="sw2"></span></label>
+  </div></div>
   <div class="fld"><label class="tog">Picture picker on the dashboard (previews, only if pictures are set)<input type="checkbox" id="p_dash"><span class="sw2"></span></label></div>
   <div class="fld"><label class="tog">Right click on a picture tile: adjust the link (time range, format &hellip;)<input type="checkbox" id="p_rk"><span class="sw2"></span></label></div>
   <div class="dstat" id="pstat"></div>
@@ -332,9 +339,9 @@ async function dLoad(statusOnly){let d;try{const r=await fetch('/api/display');i
 let PD={},PICPAGE=null;   // d25: Seite aus der JSON (0 Dashboard, 1 Uhr, 2.. Bild), wird mit Save gesetzt
 async function openPics(){let d;try{d=await(await fetch('/api/display')).json()}catch(e){return}PD=d;
  PN=(d.pics||[]).length||10;$('piclist').innerHTML=(d.pics||[]).map((u,i)=>'<div class="fld"><label>Picture '+(i+1)+'</label><div class="scanrow"><input id="pu'+i+'" maxlength="200" placeholder="http://192.168.0.99/sensors/..." value="'+(u||'').replace(/"/g,'&quot;')+'"><button type="button" class="scanbtn" title="Show this picture now" onclick="showPic('+i+')">&#9654;</button></div></div>').join('');
- PICPAGE=null;$('p_sec').value=d.picSec||60;$('p_ov').checked=!!d.picOv;$('p_dash').checked=!!d.picDash;$('p_rk').checked=!!d.picRk;$('pstat').style.color='';$('pstat').textContent=d.picMsg||'';$('pov').classList.add('open')}
+ PICPAGE=null;$('p_sec').value=d.picSec||60;$('p_ov').checked=!!d.picOv;$('p_blk').checked=!!d.picBlk;$('p_clk').checked=!!d.picClk;$('p_best').checked=!!d.picBest;$('p_dash').checked=!!d.picDash;$('p_rk').checked=!!d.picRk;$('pstat').style.color='';$('pstat').textContent=d.picMsg||'';$('pov').classList.add('open')}
 let PN=10;async function savePics(){const urls=[];for(let i=0;i<PN;i++){const e=$('pu'+i);urls.push(e?e.value.trim():'')}
- const st=$('pstat');try{const r=await fetch('/api/display',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({pics:urls,picSec:parseInt($('p_sec').value)||60,picOv:$('p_ov').checked,picDash:$('p_dash').checked,picRk:$('p_rk').checked},PICPAGE!==null?{page:PICPAGE}:{}))});PICPAGE=null;
+ const st=$('pstat');try{const r=await fetch('/api/display',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({pics:urls,picSec:parseInt($('p_sec').value)||60,picOv:$('p_ov').checked,picBlk:$('p_blk').checked,picClk:$('p_clk').checked,picBest:$('p_best').checked,picDash:$('p_dash').checked,picRk:$('p_rk').checked},PICPAGE!==null?{page:PICPAGE}:{}))});PICPAGE=null;
  st.textContent=r.ok?'Saved':await r.text();TKEY='';fLoad()}catch(e){st.textContent='Saving failed'}}
 function picUrls(){const u=[];for(let i=0;i<PN;i++){const e=$('pu'+i);u.push(e?e.value.trim():'')}return u}
 // Geraetetyp der Datei: NM-TV / CYD quer / CYD hochkant - eine Datei passt nur auf denselben Typ

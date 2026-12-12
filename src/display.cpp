@@ -40,6 +40,7 @@ DisplayStats g_disp = {};
 #include "fonts/ArchivoNB8pt7b.h"
 #include "fonts/DSEG7B9pt7b.h"       // d10 Uhr-Seite: DSEG7/DSEG14 Classic Bold (keshikan, OFL)
 #include "fonts/DSEG7B12pt7b.h"
+#include "fonts/DSEG7B7pt7b.h"        // d39: Bild-Einblendung CYD (kH/s + Bloecke passen in den 40-px-Rand)
 #include "fonts/DSEG7B26pt7b.h"
 #include "fonts/DSEG14B9pt7b.h"
 #include "earth_mask.h"
@@ -1063,6 +1064,9 @@ static uint16_t s_picSec = 60;
 static bool     s_picOv  = false;                      // Overlay kH/s + Bloecke oben auf den Bildern (User)
 static bool     s_picDash = false;                     // d36: Bildwaehler auf dem Web-Dashboard (ab Werk aus, User 03.12.)
 static bool     s_picRk   = false;                     // d36: Rechtsklick auf Bild-Kachel = Link einstellen (ab Werk aus)
+static bool     s_picBlk  = true;                      // d39: oben rechts Bloecke (einzeln, User 12.12.; alt = mit picOv zusammen)
+static bool     s_picClk  = false;                     // d39: unten links Uhrzeit einblenden (CYD, ab Werk aus, User 12.12.)
+static bool     s_picBest = false;                     // d39: unten rechts Best einblenden (CYD, ab Werk aus)
 static char     s_ovLast[48] = "";
 // d14 (User 18.11.): Kaesten, die gerade auf dem Bild stehen -> beim Neuladen des Bildes dort NICHT malen,
 // Zahl bleibt stehen und wird nur bei Aenderung neu geschrieben (keine Bewegung im Augenwinkel). 0 = keine gueltig.
@@ -1083,6 +1087,9 @@ static void pics_load()
     s_picOv  = p.getBool("ov", false);
     s_picDash = p.getBool("dash", false);
     s_picRk   = p.getBool("rk", false);
+    s_picBlk  = p.getBool("blk", s_picOv);             // d39: bisher hingen Bloecke an picOv -> gleicher Wert
+    s_picClk  = p.getBool("clk", false);
+    s_picBest = p.getBool("best", false);
     p.end();
     if (s_picSec < 5 || s_picSec > 3600) s_picSec = 60;
 }
@@ -1096,6 +1103,9 @@ static void pics_save()
     p.putBool("ov", s_picOv);
     p.putBool("dash", s_picDash);
     p.putBool("rk", s_picRk);
+    p.putBool("blk", s_picBlk);
+    p.putBool("clk", s_picClk);
+    p.putBool("best", s_picBest);
     p.end();
 }
 
@@ -1335,79 +1345,77 @@ static void ov_push(int16_t x, int16_t y, int16_t w, int16_t h, const OvTxt* t, 
     tft.drawRGBBitmap(x, y, cv.getBuffer(), w, h);
 }
 
-static OvTxt margin_text(int16_t x0, int16_t mw, int16_t base, const char* t, uint16_t col, bool small = false)
+// d39 (User 12.12.): Zahl fuer einen festen 40-px-Kasten - nie mehr als 4 Zeichen, Kasten wird nie breiter.
+// bis 1999 voll (fuehrende 1 ist in DSEG7 fast leer), sonst 2.4K / 12K / 0.5M / 1.2M / 12M (Punkt ist in DSEG7 0 px breit).
+// s1/s2 = Einheit fuer Tausend/Million (Bloecke K/M, kH/s -> M/G). Ohne Rundung: 9999 -> 9.9K, nicht 10.0K.
+static const char* ov_short(uint32_t v, char* num, size_t n, const char* s1, const char* s2)
 {
-    // User: schmaler Streifen -> hoechstens 10 pt (Werte) bzw. 8 pt (Beschriftung)
-    const GFXfont* f = small ? &ArchivoNB8pt7b : fit(t, mw - 4, { &ArchivoNB10pt7b, &ArchivoNB8pt7b });
-    return { t, f, (int16_t)(x0 + (mw - gfx_width(t, f)) / 2), base, col };
+    if (v < 2000UL)      { snprintf(num, n, "%lu", (unsigned long)v); return ""; }
+    if (v < 10000UL)     { snprintf(num, n, "%lu.%lu", (unsigned long)(v / 1000), (unsigned long)(v % 1000 / 100)); return s1; }
+    if (v < 100000UL)    { snprintf(num, n, "%lu", (unsigned long)(v / 1000)); return s1; }
+    if (v < 10000000UL)  { snprintf(num, n, "%lu.%lu", (unsigned long)(v / 1000000), (unsigned long)(v % 1000000 / 100000)); return s2; }
+    snprintf(num, n, "%lu", (unsigned long)min<uint32_t>(v / 1000000, 99)); return s2;
 }
 
-static bool pic_margins(bool force)
+// Kasten 40 px, Zahl (DSEG7 7 pt) + Einheit (Archivo 8 pt) rechtsbuendig; x0 = linke Kante des Kastens
+static void ov_corner(int16_t x0, int16_t y0, int16_t bh, int16_t base, const char* num, const char* suf, uint16_t col)
 {
-    const int16_t mw = (s_w - 240) / 2;
-    if (!(s_w > s_h && !s_picWide && mw >= 30)) return false;      // nur quer mit 240er-Bild
-    char h[12], b[12], t[8], d[16], key[48];
-    snprintf(h, sizeof(h), "%lu", (unsigned long)g_stats.khCurrent);
-    snprintf(b, sizeof(b), "%lu", (unsigned long)g_stats.blocksFound);
-    time_t now = time(nullptr); struct tm tm; localtime_r(&now, &tm);
-    if (tm.tm_year >= 120) snprintf(t, sizeof(t), "%02d:%02d", tm.tm_hour, tm.tm_min); else strlcpy(t, "--:--", sizeof(t));
-    fmt_diff(g_stats.bestDiff, d, sizeof(d));
-    snprintf(key, sizeof(key), "M%s|%s|%s|%s", h, b, t, d);
-    if (!force && !strcmp(key, s_ovLast)) return true;
-    strlcpy(s_ovLast, key, sizeof(s_ovLast));
-    s_ovBoxN = 0;
-    const int16_t rx = s_w - mw, BH = 31, by = s_h - BH;           // vier Kaesten je 40x31, dazwischen bleibt schwarz
-    OvTxt a[2];
-    a[0] = margin_text(0, mw, 15, h, C_GREEN);                      // links oben: kH/s (ganz oben, User: keinen Platz verschwenden)
-    a[1] = margin_text(0, mw, 27, "kH/s", C_GREEN, true);
-    ov_push(0, 0, mw, BH, a, 2);
-    a[0] = margin_text(rx, mw, 15, b, C_ACCENT);                    // rechts oben: Bloecke
-    a[1] = margin_text(rx, mw, 27, "blocks", C_ACCENT, true);
-    ov_push(rx, 0, mw, BH, a, 2);
-    a[0] = margin_text(0, mw, s_h - 14, t, C_TEXT);                 // links unten: Uhrzeit (ganz unten)
-    a[1] = margin_text(0, mw, s_h - 2, "time", C_MUTED, true);
-    ov_push(0, by, mw, BH, a, 2);
-    a[0] = margin_text(rx, mw, s_h - 14, d, C_BLUE);                // rechts unten: beste Difficulty
-    a[1] = margin_text(rx, mw, s_h - 2, "best", C_MUTED, true);
-    ov_push(rx, by, mw, BH, a, 2);
-    return true;
+    const int16_t wn = gfx_width(num, &DSEG7B7pt7b), ws = *suf ? gfx_width(suf, &ArchivoNB8pt7b) + 1 : 0;
+    const int16_t x = x0 + 40 - 1 - wn - ws + 1;                    // +1: rechte Leerspalte der DSEG-Zelle
+    OvTxt t[2] = { { num, &DSEG7B7pt7b, x, base, col }, { suf, &ArchivoNB8pt7b, (int16_t)(x + wn + 1), base, col } };
+    ov_push(x0, y0, 40, bh, t, *suf ? 2 : 1);
+}
+
+// unten (Haken "picClk" / "picBest", einzeln): Uhrzeit links, Best rechts, Archivo 8 pt mittig im festen 40-px-Kasten, ohne Beschriftung
+static void ov_text40(int16_t x0, const char* s, uint16_t col)
+{
+    OvTxt t = { s, &ArchivoNB8pt7b, (int16_t)(x0 + (40 - gfx_width(s, &ArchivoNB8pt7b)) / 2), (int16_t)(s_h - 3), col };
+    ov_push(x0, s_h - 15, 40, 15, &t, 1);
 }
 
 static void pic_overlay(bool force)
 {
-    if (!s_picOv) return;
-    if (pic_margins(force)) return;                // CYD quer: im Rand statt ueber dem Bild
-    if (s_w > 240 && s_picWide) {                  // breites Display + Vollbild: klein ganz in die Ecken (User: Sandhaufen)
-        char h[12], b[12], key[28];
-        snprintf(h, sizeof(h), "%lu", (unsigned long)g_stats.khCurrent);
-        snprintf(b, sizeof(b), "%lu", (unsigned long)g_stats.blocksFound);
-        snprintf(key, sizeof(key), "S%s|%s", h, b);
+    if (!s_picOv && !s_picBlk && !s_picClk && !s_picBest) return;   // d39: vier Felder einzeln (picOv = kH/s oben links)
+    // d39 (User 12.12.): EIN Standard fuer alle Bilder auf dem CYD - die Sonderregel "240er-Bild -> beschriftete Kaesten
+    // im Rand" ist raus. Oben links kH/s, oben rechts Bloecke, je fester 40-px-Kasten (= schwarzer Rand eines 240er-Bildes,
+    // haengt also nie im Bild). Unten optional Uhrzeit / Best - alle drei einzeln schaltbar (User). Feste Kaesten -> keine Ziffernreste ("9855"-Fehler d35).
+    if (s_w > 240) {
+        char h[8], b[8], t[8] = "", d[16] = "", key[48];
+        const char* hs = ov_short((uint32_t)g_stats.khCurrent, h, sizeof(h), "M", "G");
+        const char* bs = ov_short((uint32_t)g_stats.blocksFound, b, sizeof(b), "K", "M");
+        if (s_picClk) {
+            time_t now = time(nullptr); struct tm tm; localtime_r(&now, &tm);
+            if (tm.tm_year >= 120) snprintf(t, sizeof(t), "%02d:%02d", tm.tm_hour, tm.tm_min); else strlcpy(t, "--:--", sizeof(t));
+        }
+        if (s_picBest) fmt_diff(g_stats.bestDiff, d, sizeof(d));
+        snprintf(key, sizeof(key), "C%d%d%s%s|%s%s|%s|%s", (int)s_picOv, (int)s_picBlk, h, hs, b, bs, t, d);
         if (!force && !strcmp(key, s_ovLast)) return;
         strlcpy(s_ovLast, key, sizeof(s_ovLast));
         s_ovBoxN = 0;
-        // d35 (User 03.12.: 1035 -> 985 zeigte "9855"): Kasten nie schmaler als 4 Stellen und nie schmaler als zuletzt,
-        // sonst bleibt die weggefallene Ziffer auf dem Bild stehen. Neu geladenes Bild (force) -> wieder von vorn.
-        static int16_t sHW = 0, sBW = 0;
-        if (force) { sHW = 0; sBW = 0; }
-        const int16_t w4 = gfx_width("8888", &DSEG7B9pt7b);
-        const int16_t wh = gfx_width(h, &DSEG7B9pt7b), wb = gfx_width(b, &DSEG7B9pt7b);
-        sHW = max(sHW, max(wh, w4)); sBW = max(sBW, wb);
-        OvTxt a = { h, &DSEG7B9pt7b, (int16_t)(3 + sHW - wh), 18, C_GREEN };
-        ov_push(0, 0, sHW + 6, 21, &a, 1);                          // Zahl rechts buendig im Kasten (Einer bleiben stehen), vorne schwarz
-        a = { b, &DSEG7B9pt7b, (int16_t)(s_w - wb - 3), 18, C_ACCENT };
-        ov_push(s_w - sBW - 6, 0, sBW + 6, 21, &a, 1);              // Zahl rechts buendig, links davon schwarz
+        if (s_picOv)  ov_corner(0, 0, 16, 14, h, hs, C_GREEN);      // oben links: kH/s
+        if (s_picBlk) ov_corner(s_w - 40, 0, 16, 14, b, bs, C_ACCENT);   // oben rechts: Bloecke
+        if (s_picClk)  ov_text40(0, t, C_TEXT);                     // unten links: Uhrzeit
+        if (s_picBest) ov_text40(s_w - 40, d, C_BLUE);              // unten rechts: Best
         return;
     }
-    char h[12], b[12], key[24];
+    char h[12], b[12], t[8] = "", d[16] = "", key[48];
     snprintf(h, sizeof(h), "%lu", (unsigned long)g_stats.khCurrent);
     snprintf(b, sizeof(b), "%lu", (unsigned long)g_stats.blocksFound);
-    snprintf(key, sizeof(key), "%s|%s", h, b);
+    if (s_picClk) {
+        time_t now = time(nullptr); struct tm tm; localtime_r(&now, &tm);
+        if (tm.tm_year >= 120) snprintf(t, sizeof(t), "%02d:%02d", tm.tm_hour, tm.tm_min); else strlcpy(t, "--:--", sizeof(t));
+    }
+    if (s_picBest) fmt_diff(g_stats.bestDiff, d, sizeof(d));
+    snprintf(key, sizeof(key), "%d%d%s|%s|%s|%s", (int)s_picOv, (int)s_picBlk, h, b, t, d);
     if (!force && !strcmp(key, s_ovLast)) return;
     strlcpy(s_ovLast, key, sizeof(s_ovLast));
     s_ovBoxN = 0;
+    if (s_picClk)  ov_text40(0, t, C_TEXT);                         // d39: unten links Uhrzeit (NM-TV wie CYD)
+    if (s_picBest) ov_text40(s_w - 40, d, C_BLUE);                  // d39: unten rechts Best
     const int16_t wh = gfx_width(h, &DSEG7B12pt7b), wb = gfx_width(b, &DSEG7B12pt7b);
     OvTxt l[2] = { { h, &DSEG7B12pt7b, 6, 25, C_GREEN }, { "kH/s", &ArchivoNB8pt7b, (int16_t)(6 + wh + 4), 25, C_GREEN } };
-    ov_push(0, 0, 116, 30, l, 2);                                  // eckig, ganz in der Ecke 0,0 (User); feste Breite
+    if (s_picOv) ov_push(0, 0, 116, 30, l, 2);                     // eckig, ganz in der Ecke 0,0 (User); feste Breite
+    if (!s_picBlk) return;                                         // d39: Bloecke einzeln abschaltbar
     // rechts: Kasten nur so breit wie die Zahl (User: "noch keine 5000 Bloecke"); schmaler -> Bild einmal neu laden
     static int16_t lastBw = 0;
     const int16_t bw = wb + 12;
@@ -1658,6 +1666,9 @@ void display_cfg_json(JsonDocument& d)
     d["picOv"]     = s_picOv;
     d["picDash"]   = s_picDash;
     d["picRk"]     = s_picRk;
+    d["picBlk"]    = s_picBlk;
+    d["picClk"]    = s_picClk;
+    d["picBest"]   = s_picBest;
 #if !defined(BOARD_CYD)
     d["touchPin"]  = s_cfg.touchPin;
     d["touchPct"]  = s_cfg.touchPct;
@@ -1724,6 +1735,9 @@ const char* display_cfg_set(JsonDocument& j)
     }
     if (j["picSec"].is<int>()) { s_picSec = constrain((int)j["picSec"], 5, 3600); picsChanged = true; }
     if (j["picOv"].is<bool>()) { s_picOv = j["picOv"]; picsChanged = true; s_ovLast[0] = 0; s_ovBoxN = 0; }
+    if (j["picBlk"].is<bool>() && (bool)j["picBlk"] != s_picBlk)   { s_picBlk  = j["picBlk"];  picsChanged = true; s_ovLast[0] = 0; s_ovBoxN = 0; }   // d39
+    if (j["picClk"].is<bool>() && (bool)j["picClk"] != s_picClk)   { s_picClk  = j["picClk"];  picsChanged = true; s_ovLast[0] = 0; s_ovBoxN = 0; }   // d39
+    if (j["picBest"].is<bool>() && (bool)j["picBest"] != s_picBest) { s_picBest = j["picBest"]; picsChanged = true; s_ovLast[0] = 0; s_ovBoxN = 0; }
     // d36: Schalter fuer den Web-Bildwaehler - nur speichern, Bild auf dem Display bleibt wie es ist
     bool flagsChanged = false;
     if (j["picDash"].is<bool>()) { s_picDash = j["picDash"]; flagsChanged = true; }
