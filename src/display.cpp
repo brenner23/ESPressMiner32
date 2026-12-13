@@ -1413,8 +1413,11 @@ static void pic_overlay(bool force)
     if (s_picClk)  ov_text40(0, t, C_TEXT);                         // d39: unten links Uhrzeit (NM-TV wie CYD)
     if (s_picBest) ov_text40(s_w - 40, d, C_BLUE);                  // d39: unten rechts Best
     const int16_t wh = gfx_width(h, &DSEG7B12pt7b), wb = gfx_width(b, &DSEG7B12pt7b);
-    OvTxt l[2] = { { h, &DSEG7B12pt7b, 6, 25, C_GREEN }, { "kH/s", &ArchivoNB8pt7b, (int16_t)(6 + wh + 4), 25, C_GREEN } };
-    if (s_picOv) ov_push(0, 0, 116, 30, l, 2);                     // eckig, ganz in der Ecke 0,0 (User); feste Breite
+    // d40 (User 12.12.): nur die Zahl, ohne "kH/s"; Kasten fest so breit wie "8888" (schmaler -> keine Ziffernreste)
+    (void)wh;
+    static const int16_t hw4 = gfx_width("8888", &DSEG7B12pt7b) + 12;
+    OvTxt l = { h, &DSEG7B12pt7b, 6, 25, C_GREEN };
+    if (s_picOv) ov_push(0, 0, hw4, 30, &l, 1);                    // eckig, ganz in der Ecke 0,0 (User); feste Breite
     if (!s_picBlk) return;                                         // d39: Bloecke einzeln abschaltbar
     // rechts: Kasten nur so breit wie die Zahl (User: "noch keine 5000 Bloecke"); schmaler -> Bild einmal neu laden
     static int16_t lastBw = 0;
