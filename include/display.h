@@ -27,7 +27,9 @@ const char* display_cfg_set(JsonDocument& j);           // speichern + sofort an
 void        display_preview(int percent);               // Helligkeit beim Ziehen sofort zeigen (5 s)
 void        display_taps_json(JsonDocument& d);         // d29t: letzte Tipp-Ereignisse (Debug, /api/taps)
 void        display_show_code(const char* code, uint16_t seconds);   // d19: "Forgot login"-Code gross zeigen, "" = weg
+void        display_update_progress(int percent);       // d41: Firmware-Upload im Web: 0..100 Balken, -1 = abgebrochen (normale Seite)
 #else
+inline void display_update_progress(int) {}
 inline void display_show_code(const char*, uint16_t) {}
 inline void display_begin() {}
 inline void display_progress(int, const char*) {}

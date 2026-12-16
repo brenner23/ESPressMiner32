@@ -117,6 +117,9 @@ border-radius:8px;padding:9px 10px;font-size:14px}
 .rk .kn{grid-column:1/-1;display:flex;gap:6px;justify-content:flex-end;padding-top:6px}
 .rk .kn button{background:var(--field);border:1px solid var(--line);color:var(--txt);border-radius:7px;padding:4px 12px;cursor:pointer;font:inherit}
 .rk .kn button.ok{border-color:var(--accent);color:var(--accent)}
+.drag-handle{cursor:grab;color:var(--dim);font-size:16px;padding:0 6px;user-select:none;font-style:normal}.drag-handle:hover{color:var(--accent)}
+.dragging{opacity:.4}.fld.drag-over{border-top:2px solid #ffff00}.pg.drag-over{border-top-color:#ffff00}.pg{position:relative}.pg .drag-handle{position:absolute;top:6px;left:4px}
+.rk .kn button.del{margin-right:auto;border-color:var(--red);color:var(--red)}
 </style></head><body>
 <div class="top">
  <h1 id="mn">ESP32 Miner</h1>
@@ -248,6 +251,7 @@ border-radius:8px;padding:9px 10px;font-size:14px}
    <div class="sec-h">Display <span id="dboard" style="color:var(--dim);font-weight:500;text-transform:none"></span></div>
    <p class="dstat" style="margin:2px 0 6px">Changes here apply immediately (no restart).</p>
    <div class="fld"><label>Screen (also: tap the display)</label><div class="seg" id="d_page"></div></div>
+   <div class="fld"><label>Clock: top left</label><div class="seg" id="d_ckl"></div></div>
    <div class="fld"><label>Clock: top right</label><div class="seg" id="d_ckr"></div></div>
    <div class="fld"><label>Clock: bottom right</label><div class="seg" id="d_ckb"></div></div>
    <div class="fld" id="d_tchf" style="display:none"><label>Touch sensor (NM-TV): pin</label><div class="seg" id="d_tch"></div>
@@ -319,6 +323,7 @@ async function dLoad(statusOnly){let d;try{const r=await fetch('/api/display');i
  $('dsec').style.display='';$('picbtn').style.display='';$('dstat').textContent=d.status+' · display now '+d.nowBri+' %';
  $('d_night').style.opacity=d.nightOn?1:.45;
  {const n=['Dashboard','Clock'];(d.pics||[]).forEach((u,i)=>{if(u)n.push('Pic '+(i+1))});dSeg('d_page','page',d.page,n)}
+ dSeg('d_ckl','ckLeft',d.ckLeft,['Number + kH/s','Number only']);
  dSeg('d_ckr','ckRight',d.ckRight,['Blocks','Dollar']);
  dSeg('d_ckb','ckBottom',d.ckBottom,['IP address','Pool']);
  if(d.touch){$('d_tchf').style.display='';const pins=[-1,27,32,33];
@@ -338,9 +343,20 @@ async function dLoad(statusOnly){let d;try{const r=await fetch('/api/display');i
  $('d_from').value=d.nightFrom;$('d_to').value=d.nightTo}
 let PD={},PICPAGE=null;   // d25: Seite aus der JSON (0 Dashboard, 1 Uhr, 2.. Bild), wird mit Save gesetzt
 async function openPics(){let d;try{d=await(await fetch('/api/display')).json()}catch(e){return}PD=d;
- PN=(d.pics||[]).length||10;$('piclist').innerHTML=(d.pics||[]).map((u,i)=>'<div class="fld"><label>Picture '+(i+1)+'</label><div class="scanrow"><input id="pu'+i+'" maxlength="200" placeholder="http://192.168.0.99/sensors/..." value="'+(u||'').replace(/"/g,'&quot;')+'"><button type="button" class="scanbtn" title="Show this picture now" onclick="showPic('+i+')">&#9654;</button></div></div>').join('');
+ PN=(d.pics||[]).length||10;$('piclist').innerHTML=(d.pics||[]).map((u,i)=>'<div class="fld" id="pr'+i+'" ondragstart="pDs(event,'+i+')" ondragend="pDe(this)" ondragover="pDo(event,this)" ondrop="pDr(event,'+i+')"><label><i class="drag-handle" title="Drag to sort" onpointerdown="this.closest(\'.fld\').draggable=true">&#9776;</i>Picture '+(i+1)+'</label><div class="scanrow"><input id="pu'+i+'" onchange="picPack()" maxlength="200" placeholder="http://192.168.0.99/sensors/..." value="'+(u||'').replace(/"/g,'&quot;')+'"><button type="button" class="scanbtn" title="Show this picture now" onclick="showPic('+i+')">&#9654;</button><button type="button" class="scanbtn" style="color:var(--red)" title="Remove this picture (the following ones move up, then press Save)" onclick="picDel('+i+')">&#128465;</button></div></div>').join('');
  PICPAGE=null;$('p_sec').value=d.picSec||60;$('p_ov').checked=!!d.picOv;$('p_blk').checked=!!d.picBlk;$('p_clk').checked=!!d.picClk;$('p_best').checked=!!d.picBest;$('p_dash').checked=!!d.picDash;$('p_rk').checked=!!d.picRk;$('pstat').style.color='';$('pstat').textContent=d.picMsg||'';$('pov').classList.add('open')}
-let PN=10;async function savePics(){const urls=[];for(let i=0;i<PN;i++){const e=$('pu'+i);urls.push(e?e.value.trim():'')}
+// d42 (User): leeres Feld -> die Bilder darunter ruecken einen Platz nach oben (auch beim Speichern)
+// d42: Ziehen/Loeschen wie Stream-Radio (radio.h): Zeile blasst ab, gelber Strich am Ziel, sofort gespeichert
+function pgMap(a,b,pg){if(pg<2)return pg;const u=a.filter(x=>x)[pg-2],k=b.filter(x=>x).indexOf(u);return k<0?pg:2+k}
+function picCommit(old){const pg=pgMap(old,picUrls(),PICPAGE!==null?PICPAGE:(PD.page|0));PICPAGE=pg;PD.page=pg;savePics()}
+function picDel(i){const old=picUrls(),e=$('pu'+i);if(!old[i])return;if(e)e.value='';picPack();picCommit(old)}
+let DSRC=null;function pDs(e,i){DSRC=i;e.currentTarget.classList.add('dragging');e.dataTransfer.effectAllowed='move'}
+function pDe(r){r.classList.remove('dragging');r.draggable=false;document.querySelectorAll('.drag-over').forEach(x=>x.classList.remove('drag-over'))}
+function pDo(e,r){if(DSRC===null)return;e.preventDefault();e.dataTransfer.dropEffect='move';document.querySelectorAll('.drag-over').forEach(x=>x.classList.remove('drag-over'));r.classList.add('drag-over')}
+function pDr(e,i){e.preventDefault();const s=DSRC;DSRC=null;document.querySelectorAll('.drag-over').forEach(x=>x.classList.remove('drag-over'));if(s===null||s===i)return;
+ const old=picUrls(),u=old.slice(),m=u.splice(s,1)[0];u.splice(i,0,m);u.forEach((v,k)=>{const el=$('pu'+k);if(el)el.value=v});picPack();picCommit(old)}
+function picPack(){const u=picUrls().filter(x=>x);for(let i=0;i<PN;i++){const e=$('pu'+i);if(e)e.value=u[i]||''}}
+let PN=10;async function savePics(){picPack();const urls=[];for(let i=0;i<PN;i++){const e=$('pu'+i);urls.push(e?e.value.trim():'')}
  const st=$('pstat');try{const r=await fetch('/api/display',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({pics:urls,picSec:parseInt($('p_sec').value)||60,picOv:$('p_ov').checked,picBlk:$('p_blk').checked,picClk:$('p_clk').checked,picBest:$('p_best').checked,picDash:$('p_dash').checked,picRk:$('p_rk').checked},PICPAGE!==null?{page:PICPAGE}:{}))});PICPAGE=null;
  st.textContent=r.ok?'Saved':await r.text();TKEY='';fLoad()}catch(e){st.textContent='Saving failed'}}
 function picUrls(){const u=[];for(let i=0;i<PN;i++){const e=$('pu'+i);u.push(e?e.value.trim():'')}return u}
@@ -384,6 +400,10 @@ function pages(){const P=[{p:0,cv:'dash',i:'⛏',t:'Dashboard',sub:'hashrate, sh
  let n=0;(D.pics||[]).forEach((u,i)=>{if(u){P.push({p:2+n,slot:i,i:String(i+1),img:thumb(u),t:lab(u),sub:'Picture '+(i+1)});n++}});
  P.forEach(x=>x.act=x.p===D.page);PP=P;return P}
 function go(i){const x=PP[i];if(x)dPost({page:x.p})}
+function tDs(e,i){DSRC=PP[i].slot;e.currentTarget.classList.add('dragging');e.dataTransfer.effectAllowed='move'}
+function tDo(e,r,i){if(DSRC===null||!PP[i]||PP[i].slot==null)return;pDo(e,r)}
+function tDr(e,i){e.preventDefault();const s=DSRC,x=PP[i];DSRC=null;document.querySelectorAll('.drag-over').forEach(q=>q.classList.remove('drag-over'));if(s===null||!x||x.slot==null||s===x.slot)return;
+ const old=(D.pics||[]).slice(),p=old.slice(),m=p.splice(s,1)[0];p.splice(x.slot,0,m);TKEY='';dPost({pics:p,page:pgMap(old,p,D.page)}).then(ok=>{if(ok)$('f_msg').textContent='✔ Picture '+(s+1)+' moved to place '+(x.slot+1)})}
 function step(k){const P=pages();let i=P.findIndex(x=>x.act);i=(i+k+P.length)%P.length;go(i)}
 function prv(c,k){const g=c.getContext('2d'),W=c.width,H=c.height,ds=DESIGNS[D.design|0]||DESIGNS[0],p=n=>String(n).padStart(2,'0');
  g.fillStyle=ds[1];g.fillRect(0,0,W,H);g.textAlign='center';g.textBaseline='middle';
@@ -397,7 +417,7 @@ function front(){const has=(D.pics||[]).some(u=>u);$('fbox').style.display=D.pic
  const P=pages(),cur=P.find(x=>x.act)||{},cw=fWide()?320:240;
  $('f_dd').innerHTML=P.map((x,i)=>'<option value="'+i+'"'+(x.act?' selected':'')+'>'+esc(x.t+' · '+x.sub)+'</option>').join('');
  const key=P.map(x=>x.t+x.sub+(x.img||'')).join('|')+D.picRk+cw;
- if(key!==TKEY){TKEY=key;$('f_sel').innerHTML=P.map((x,i)=>'<button type="button" class="pg" onclick="go('+i+')"'+(x.img&&D.picRk?' oncontextmenu="rk(event,'+i+')" title="Right click: adjust the link (time range, format …)"':'')+'><b>'+(x.img?'<img src="'+esc(x.img)+'" alt="'+x.i+'" loading="lazy" onerror="this.replaceWith(this.alt)">':'<canvas width="'+cw+'" height="240" data-k="'+x.cv+'"></canvas>')+'</b><span>'+esc(x.t)+'</span><small>'+esc(x.sub)+'</small></button>').join('')}
+ if(key!==TKEY){TKEY=key;$('f_sel').innerHTML=P.map((x,i)=>'<button type="button" class="pg" onclick="go('+i+')"'+(x.slot!=null?' ondragstart="tDs(event,'+i+')" ondragend="pDe(this)" ondragover="tDo(event,this,'+i+')" ondrop="tDr(event,'+i+')"':'')+(x.img&&D.picRk?' oncontextmenu="rk(event,'+i+')" title="Right click: adjust the link (time range, format …)"':'')+'>'+(x.slot!=null?'<i class="drag-handle" title="Drag to sort" onclick="event.stopPropagation()" onpointerdown="this.closest(\'.pg\').draggable=true">&#9776;</i>':'')+'<b>'+(x.img?'<img draggable="false" src="'+esc(x.img)+'" alt="'+x.i+'" loading="lazy" onerror="this.replaceWith(this.alt)">':'<canvas width="'+cw+'" height="240" data-k="'+x.cv+'"></canvas>')+'</b><span>'+esc(x.t)+'</span><small>'+esc(x.sub)+'</small></button>').join('')}
  [...$('f_sel').children].forEach((e,i)=>e.classList.toggle('act',!!(P[i]&&P[i].act)));
  $('f_sel').querySelectorAll('canvas').forEach(c=>prv(c,c.dataset.k));
  const fm=$('f_msg'),pm=D.page>=2;fm.style.color=pm&&D.picMsg&&!/ OK$/.test(D.picMsg)?'var(--red)':'';
@@ -451,9 +471,13 @@ function rk(ev,i){const x=PP[i];if(!x||!x.img||!D.picRk)return;ev.preventDefault
  g.append(uz);const kn=document.createElement('div');kn.className='kn';
  const ab=document.createElement('button');ab.type='button';ab.textContent='Cancel';
  const ok=document.createElement('button');ok.type='button';ok.className='ok';ok.textContent='Apply';
+ // d42 (User): Loeschen direkt im Rechtsklick-Fenster, die Bilder dahinter ruecken einen Platz nach oben
+ const del=document.createElement('button');del.type='button';del.className='del';del.textContent='🗑 Delete';del.title='Remove this picture, the following ones move up';
+ del.onclick=async()=>{if(!confirm('Delete picture '+(slot+1)+'?\n'+alt))return;const p=(D.pics||[]).slice();p.splice(slot,1);p.push('');rkZu();TKEY='';
+  const o={pics:p};if(D.page>x.p)o.page=D.page-1;if(await dPost(o)){$('f_msg').textContent='✔ Picture '+(slot+1)+' deleted, the following ones moved up'}};
  ab.onclick=()=>{if(img)img.src=thumb(alt);rkZu()};
  ok.onclick=async()=>{const p=(D.pics||[]).slice();p[slot]=neu();rkZu();TKEY='';if(await dPost({pics:p,page:x.p})){$('f_msg').textContent='✔ Picture '+(slot+1)+' saved and shown on the display'}};
- kn.append(ab,ok);g.append(kn);document.body.append(m)}
+ kn.append(del,ab,ok);g.append(kn);document.body.append(m)}
 fLoad();
 async function saveCfg(){const m=$('cmsg'),b=$('csave');
  const body={minerName:$('c_name').value,hostname:$('c_host').value,wifiSsid:$('c_ssid').value,wifiPass:$('c_wpass').value,

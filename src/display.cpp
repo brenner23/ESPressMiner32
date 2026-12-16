@@ -96,10 +96,11 @@ struct DispCfg {
     uint8_t  page;           // d10: 0 Dashboard, 1 Uhr
     uint8_t  ckRight;        // d10 Uhr oben rechts: 0 Bloecke, 1 Dollarkurs
     uint8_t  ckBottom;       // d10 Uhr unten rechts: 0 IP, 1 Pool
+    uint8_t  ckLeft;         // d41 Uhr oben links: 0 Zahl + "kH/s" (wie bisher), 1 nur Zahl (wie Bild-Einblendung)
     int8_t   touchPin;       // d10 NM-TV: Touch-Pin (-1 = aus, sonst 27/32/33)
     uint8_t  touchPct;       // d10: Schaltschwelle = Abfall in % vom Ruhewert (Kalibrierung je Gehaeuse)
 };
-static DispCfg s_cfg = { 1, 100, 20, false, 22 * 60, 7 * 60, TFT_ROTATION, false, 0, 0, 0, TOUCH_DEFAULT, 12 };
+static DispCfg s_cfg = { 1, 100, 20, false, 22 * 60, 7 * 60, TFT_ROTATION, false, 0, 0, 0, 0, TOUCH_DEFAULT, 12 };   // d41: ckLeft (0) nach ckBottom
 static volatile bool     s_rotate     = false;   // Drehung geaendert -> neu aufbauen
 static int               s_ldrRaw     = -1;      // letzter LDR-Mittelwert (CYD)
 static volatile bool     s_redraw     = false;   // Design gewechselt -> Dashboard komplett neu
@@ -123,6 +124,7 @@ static void cfg_load()
         s_cfg.page      = p.getUChar("page", 0);
         s_cfg.ckRight   = p.getUChar("ckR", 0);
         s_cfg.ckBottom  = p.getUChar("ckB", 0);
+        s_cfg.ckLeft    = p.getUChar("ckL", 0);
         s_cfg.touchPin  = p.getChar("tPin", TOUCH_DEFAULT);
         s_cfg.touchPct  = p.getUChar("tPct", 12);   // MiniTV: TOUCH_DROP_PCT 12
         p.end();
@@ -131,6 +133,7 @@ static void cfg_load()
     if (s_cfg.page > 21) s_cfg.page = 0;                // 0 Dashboard, 1 Uhr, 2.. Bilder (d11) · d27: 20 Bilder
     if (s_cfg.ckRight > 1) s_cfg.ckRight = 0;
     if (s_cfg.ckBottom > 1) s_cfg.ckBottom = 0;
+    if (s_cfg.ckLeft > 1) s_cfg.ckLeft = 0;
     if (s_cfg.touchPct < 3 || s_cfg.touchPct > 70) s_cfg.touchPct = 12;
     if (s_cfg.dayBri == 0) s_cfg.dayBri = 100;      // nie dunkel starten (wie Vorlage)
     if (s_cfg.dayBri > 100) s_cfg.dayBri = 100;
@@ -181,6 +184,7 @@ static void cfg_save()
     p.putUChar("page", s_bootPage >= 0 ? (uint8_t)s_bootPage : s_cfg.page);
     p.putUChar("ckR", s_cfg.ckRight);
     p.putUChar("ckB", s_cfg.ckBottom);
+    p.putUChar("ckL", s_cfg.ckLeft);
     p.putChar("tPin", s_cfg.touchPin);
     p.putUChar("tPct", s_cfg.touchPct);
     p.end();
@@ -333,6 +337,11 @@ void display_begin()
     display_progress(5, "booting");
     Serial.printf("[Display] %s %dx%d ready\n", BOARD_NAME, s_w, s_h);
 }
+
+// d41: Firmware-Upload im Web - eigener Bildschirm mit Balken (wie Startbild), Zeichnen im Display-Task
+static volatile int s_updPct = -2;     // -2 = kein Upload, -1 = abgebrochen, 0..100
+static int          s_updShown = -2;
+void display_update_progress(int percent) { s_updPct = percent; }
 
 void display_progress(int percent, const char* line)
 {
@@ -616,7 +625,7 @@ static int update_fields()
 }
 
 // ---- Uhr-Seite (ab 1.3.1-d10) ---------------------------------------------------------------
-// Layout vom User abgenommen (Erde-Punkte/IDEE_Uhr-Erde-Bilder.md): oben links kH/s (DSEG7) + "kH/s" (Archivo),
+// Layout vom User abgenommen (Erde-Punkte/IDEE_Uhr-Erde-Bilder.md): oben links kH/s (DSEG7) + "kH/s" (Archivo, ab d41 abschaltbar),
 // oben rechts Bloecke oder Dollarkurs, Mitte Uhrzeit DSEG7 (Ziffern gleich breit -> springt nicht), Datum
 // DSEG14 (Wochentag) + DSEG7, unten Version (nur Ziffern) und IP oder Pool (Archivo, zu lang -> "...").
 // Hintergrund: eigene Punkte-Erde (global_land_mask), blass in der Stilfarbe.
@@ -760,12 +769,13 @@ static int update_clock()
     char b[40];
     const int16_t X = K_OX, Y = K_OY;
 
-    // oben links: kH/s ohne Nachkomma (abgeschnitten) + kleine Einheit in Archivo
+    // oben links: kH/s ohne Nachkomma (abgeschnitten) + kleine Einheit in Archivo;
+    // d41 (User 13.12.): Einheit per Schalter "Clock: top left" weg (ckLeft 1 = nur Zahl wie Bild-Einblendung), ab Werk an
     snprintf(b, sizeof(b), "%lu", (unsigned long)g_stats.khCurrent);
     {
         const size_t oldLen = strchr(K_HASH.last, '@') ? (size_t)(strchr(K_HASH.last, '@') - K_HASH.last) : 0;
         if (mono_diff(K_HASH, b, &DSEG7B12pt7b, 13, 25, C_GREEN)) {
-            if (oldLen != strlen(b))   // Einheit nur neu, wenn sich die Stellenzahl aendert
+            if (!s_cfg.ckLeft && oldLen != strlen(b))   // Einheit nur neu, wenn sich die Stellenzahl aendert
                 put("kH/s", &ArchivoNB8pt7b, 13 + gfx_width(b, &DSEG7B12pt7b) + 5, 25, C_GREEN);
             n++;
         }
@@ -1571,6 +1581,29 @@ static void display_task(void*)
         input_tick();
         usd_fetch();
         if (code_tick()) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }   // d19: Login-Code steht
+        if (s_updPct != -2) {                                // d41: Firmware-Upload laeuft -> nur Balken
+            const int p = s_updPct;
+            if (p < 0) { s_updPct = -2; s_updShown = -2; s_redraw = true; }   // abgebrochen -> normale Seite
+            else {
+                if (s_updShown == -2) {
+                    tft.fillScreen(C_BG);
+                    tft.fillRoundRect(10, 14, s_w - 20, 58, 12, C_ACCENT);
+                    text_center("FIRMWARE UPDATE", 26, 2, C_BG, C_ACCENT);
+                    text_center("v" MINER_VERSION, 52, 1, C_BG, C_ACCENT);
+                    tft.drawRoundRect(BAR_X, s_h - 64, s_w - 2 * BAR_X, BAR_H, 5, C_LINE);
+                    s_updShown = -1;
+                }
+                if (p != s_updShown) {
+                    char line[32];
+                    if (p >= 100) strlcpy(line, "done - restarting", sizeof(line));
+                    else snprintf(line, sizeof(line), "uploading %d %%", p);
+                    display_progress(p, line);
+                    s_updShown = p;
+                }
+                vTaskDelay(pdMS_TO_TICKS(50));
+                continue;
+            }
+        }
         if (s_rotate) {
             s_rotate = false;
             tft.setRotation(s_cfg.rotation);
@@ -1661,6 +1694,7 @@ void display_cfg_json(JsonDocument& d)
     d["page"]      = s_cfg.page;                   // d10: 0 Dashboard, 1 Uhr
     d["ckRight"]   = s_cfg.ckRight;
     d["ckBottom"]  = s_cfg.ckBottom;
+    d["ckLeft"]    = s_cfg.ckLeft;
     d["usd"]       = s_usd;
     JsonArray pu = d["pics"].to<JsonArray>();       // d11: Bild-URLs (Reiter "Pictures")
     for (int i = 0; i < PIC_MAX; i++) pu.add(s_picUrl[i]);
@@ -1715,6 +1749,7 @@ const char* display_cfg_set(JsonDocument& j)
     if (j["page"].is<int>())     { c.page = constrain((int)j["page"], 0, 1 + PIC_MAX); s_bootPage = -1; }   // Web-Wahl schlaegt Startumweg · d38: bis Bild 20 (vorher fest 11 = Bild 10)
     if (j["ckRight"].is<int>())  c.ckRight  = constrain((int)j["ckRight"], 0, 1);
     if (j["ckBottom"].is<int>()) c.ckBottom = constrain((int)j["ckBottom"], 0, 1);
+    if (j["ckLeft"].is<int>())   c.ckLeft   = constrain((int)j["ckLeft"], 0, 1);
 #if !defined(BOARD_CYD)
     if (j["touchPin"].is<int>()) { const int t = j["touchPin"]; c.touchPin = (t == 27 || t == 32 || t == 33) ? t : -1; }
     if (j["touchPct"].is<int>()) c.touchPct = constrain((int)j["touchPct"], 3, 70);
@@ -1749,7 +1784,8 @@ const char* display_cfg_set(JsonDocument& j)
     if (j["reload"].is<bool>() && j["reload"]) s_picNext = 0;   // d36: Knopf "neu laden" im Bildwaehler
     if (picsChanged) { pics_save(); s_picNext = 0; if (c.page >= 2 && pic_index_for_page(c.page) < 0) c.page = 0; }
     const bool redraw = c.design != s_cfg.design || c.page != s_cfg.page ||
-                        c.ckRight != s_cfg.ckRight || c.ckBottom != s_cfg.ckBottom;
+                        c.ckRight != s_cfg.ckRight || c.ckBottom != s_cfg.ckBottom ||
+                        c.ckLeft != s_cfg.ckLeft;
     const bool rotate = c.rotation != s_cfg.rotation;
     s_cfg = c;
     cfg_save();

@@ -337,38 +337,50 @@ static void handle_update_upload()
         vTaskDelay(pdMS_TO_TICKS(300));       // laufende Charge zu Ende rechnen lassen
         s_updOk = false; s_updErr = ""; s_updTotal = 0; s_tailLen = 0; s_tagSeen = false;
         if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) s_updErr = String("Update start failed: ") + Update.errorString();
+        else display_update_progress(0);           // d41: Balken auf dem Display
     } else if (up.status == UPLOAD_FILE_WRITE) {
         if (!s_updErr.isEmpty()) return;
         if (s_updTotal == 0 && (up.currentSize == 0 || up.buf[0] != 0xE9)) {
             s_updErr = "Not an ESP32 firmware file (.bin)";
             Update.abort();
+            display_update_progress(-1);
             return;
         }
         if (!s_tagSeen) s_tagSeen = find_tag(up.buf, up.currentSize);
         if (Update.write(up.buf, up.currentSize) != up.currentSize) {
             s_updErr = String("Write failed: ") + Update.errorString();
             Update.abort();
+            display_update_progress(-1);
             return;
         }
         s_updTotal += up.currentSize;
+        {   // d41: Fortschritt geschaetzt an der Groesse der laufenden Firmware (Upload-Groesse kennt der Server nicht)
+            static const uint32_t est = ESP.getSketchSize() ? ESP.getSketchSize() : 1;
+            const uint32_t pct = (uint64_t)s_updTotal * 100 / est;
+            display_update_progress(pct > 99 ? 99 : (int)pct);
+        }
     } else if (up.status == UPLOAD_FILE_END) {
-        if (!s_updErr.isEmpty()) { Serial.printf("[Update] failed: %s\n", s_updErr.c_str()); return; }
+        if (!s_updErr.isEmpty()) { Serial.printf("[Update] failed: %s\n", s_updErr.c_str()); display_update_progress(-1); return; }
         if (!s_tagSeen) {
             s_updErr = "Wrong firmware: this file is not for this board (" FW_BOARD_TAG " missing)";
             Update.abort();
+            display_update_progress(-1);
             Serial.println("[Update] rejected - board tag missing");
             return;
         }
         if (Update.end(true)) {
             s_updOk = true;
+            display_update_progress(100);
             Serial.printf("[Update] %u bytes written and verified\n", (unsigned)s_updTotal);
         } else {
+            display_update_progress(-1);
             s_updErr = String("Update failed: ") + Update.errorString();
             Serial.printf("[Update] failed: %s\n", s_updErr.c_str());
         }
     } else if (up.status == UPLOAD_FILE_ABORTED) {
         Update.abort();
         s_updErr = "Upload aborted";
+        display_update_progress(-1);
         miner::g_paused = false;
         Serial.println("[Update] aborted - mining continues");
     }
