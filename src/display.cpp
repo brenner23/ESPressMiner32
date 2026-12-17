@@ -835,7 +835,7 @@ static bool net_wait(WiFiClient& c, uint32_t ms)
 {
     const uint32_t t0 = millis();
     while (!c.available()) {
-        if (!c.connected() || millis() - t0 >= ms) return false;
+        if (!c.connected() || millis() - t0 >= ms || miner::g_paused) return false;   // d44: Update hat Vorrang
         vTaskDelay(1);
     }
     return true;
@@ -1253,6 +1253,7 @@ static bool pic_fetch(int idx)
     for (int y = 0; y < rows; y++) {
         int got = 0;
         const uint32_t t0 = millis();
+        if (miner::g_paused) { c.stop(); s_picNext = 0; return false; }   // d44: Update hat Vorrang - Bild sofort abbrechen
         while (got < ROW && millis() - t0 < 5000) {
             const int av = c.available();
             if (av > 0) got += c.readBytes(row + got, min(av, ROW - got));
@@ -1449,6 +1450,7 @@ static void pic_overlay(bool force)
 
 static void pic_tick()
 {
+    if (miner::g_paused) return;                         // d44: waehrend Firmware-Upload keine Bilder laden
     if (s_cfg.page < 2) return;
     const int idx = pic_index_for_page(s_cfg.page);
     if (idx < 0) { s_cfg.page = g_photoframe ? 1 : 0; s_redraw = true; return; }

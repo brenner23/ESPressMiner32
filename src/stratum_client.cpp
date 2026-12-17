@@ -339,6 +339,12 @@ void StratumClient::run()
     uint32_t lastAttempt = 0;
 
     for (;;) {
+        // d44 (User: beim Update alles ruhig): Firmware-Upload laeuft -> Pool trennen, kein WLAN-Verkehr bis zum Ende
+        if (miner::g_paused) {
+            if (_client.connected()) disconnect("firmware upload");
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
+        }
         // Schnell-Setup (ab .003): noch kein Pool eingetragen -> nur WLAN + Dashboard, nicht minen
         if (!poolConfigured(0) && !poolConfigured(1)) {
             if (_client.connected()) disconnect("no pool configured");
