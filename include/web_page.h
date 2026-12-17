@@ -450,7 +450,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')rkZu()});
 function rk(ev,i){const x=PP[i];if(!x||!x.img||!D.picRk)return;ev.preventDefault();rkZu();
  const slot=x.slot,alt=(D.pics||[])[slot];if(!alt)return;let u;try{u=new URL(alt)}catch(e){return}
  const img=$('f_sel').children[i].querySelector('img'),kurve=/miner_kurve\.php$/.test(u.pathname),tage=SCH_TG_RE.test(u.pathname),SD=k=>k==='t'&&tage?SCH_TG:SCH[k],ALT=k=>/^\d+$/.test(k)||k==='days'||k==='T';
- const namen=[...new Set([...(tage?SCH_STD:[]),...u.searchParams.keys(),...(kurve?SCH_KURVE:[]),...(isCyd()?['cyd','R']:[])])].filter(k=>!SCH_INT.includes(k)&&!(tage&&ALT(k))&&(SD(k)||u.searchParams.get(k)!=='')),wv={};
+ const namen=[...new Set([...(tage?SCH_STD:[]),...u.searchParams.keys(),...(kurve?SCH_KURVE:[]),...(isCyd()?['cyd','R']:[])])].filter(k=>!SCH_INT.includes(k)&&!(PF&&k==='nm')&&!(tage&&ALT(k))&&(SD(k)||u.searchParams.get(k)!=='')),wv={};
  namen.forEach(k=>wv[k]=u.searchParams.has(k)?u.searchParams.get(k):null);
  // CYD ohne cyd= in der URL: gilt als 240x240 (so liefert der Server dann auch)
  if(isCyd()&&wv.cyd==null)wv.cyd='0';
