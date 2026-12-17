@@ -124,7 +124,7 @@ body.pf .mine{display:none!important}body:not(.pf) .pf{display:none!important}  
 </style></head><body>
 <div class="top">
  <h1 id="mn">ESP32 Miner</h1>
- <button class="gear" id="picbtn" style="right:120px;display:none" onclick="openPics()" title="Picture pages: tap the display to page through Dashboard, Clock and these pictures">&#128444; Pictures</button>
+ <button class="gear" id="picbtn" style="right:120px;display:none" onclick="openPics()" title="Picture pages: tap the display to page through the screens and these pictures">&#128444; Pictures</button>
  <button class="gear" onclick="openCfg()">&#9881; Settings</button>
 </div>
 <div class="grid mine">
@@ -407,7 +407,7 @@ async function dPost(o){const fm=$('f_msg');try{const r=await fetch('/api/displa
  if(!r.ok){fm.textContent=await r.text();fm.style.color='var(--red)';return false}fm.style.color=''}catch(e){fm.textContent='No connection';return false}
  await fLoad();setTimeout(fLoad,4000);return true}
 // Seiten wie am Display: 0 Dashboard, 1 Uhr, 2.. = n-te belegte Bild-URL
-function pages(){const P=[{p:0,cv:'dash',i:'⛏',t:'Dashboard',sub:'hashrate, shares'},{p:1,cv:'clock',i:'\u{1F552}',t:'Clock',sub:'time, '+(D.ckRight?'dollar':'blocks')}];
+function pages(){const P=[{p:0,cv:'dash',i:'⛏',t:'Dashboard',sub:'hashrate, shares'},{p:1,cv:'clock',i:'\u{1F552}',t:'Clock',sub:'time'+(D.ckRight?', dollar':PF?'':', blocks')}];
  let n=0;(D.pics||[]).forEach((u,i)=>{if(u){P.push({p:2+n,slot:i,i:String(i+1),img:thumb(u),t:lab(u),sub:'Picture '+(i+1)});n++}});
  if(PF)P.splice(0,1);   // d43: Photoframe hat kein Dashboard
  P.forEach(x=>x.act=x.p===D.page);PP=P;return P}
@@ -597,6 +597,6 @@ async function tick(){try{const s=await(await fetch('/api/stats')).json();LS=s;
  $('pdiff').textContent=fd(s.poolDiff);$('ndiff').textContent=fd(s.netDiff);$('blk').textContent=s.blocks;
  $('wifi').textContent=(s.wifiNet==2?'Wi-Fi 2 · ':'')+s.ip+' · '+s.rssi+' dBm';$('wifi').title=s.ssid||'';
  $('ctemp').textContent=(s.chipTemp?s.chipTemp.toFixed(1)+' °C':'-')+(s.thermalLevel?' · '+s.thermal:'');$('heap').textContent=(s.heap/1024).toFixed(1)+' KB';
- $('ver').textContent=s.version;pfFill(s);if(!PF)draw(s.history);if(s.portal&&!portal){portal=true;openCfg()}}catch(e){$('pd').className='dot'}}
+ $('ver').textContent=s.version+(s.photoframe?' / Photoframe '+s.photoframe:'');pfFill(s);if(!PF)draw(s.history);if(s.portal&&!portal){portal=true;openCfg()}}catch(e){$('pd').className='dot'}}
 tick();setInterval(tick,3000);addEventListener('resize',()=>{if(lastHist.length)draw(lastHist)});
 </script></body></html>)rawliteral";

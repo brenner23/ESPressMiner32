@@ -97,6 +97,7 @@ static void handle_stats()
     doc["heap"]        = ESP.getFreeHeap();
     doc["version"]     = MINER_NAME " v" MINER_VERSION;
     doc["mode"]        = g_photoframe ? "photoframe" : "mining";   // d43: Betriebsart
+    doc["photoframe"]  = PHOTOFRAME_VERSION;                       // d45: gemeinsame Bilderrahmen-Nummer
     doc["mining"]      = !g_photoframe;
     doc["cpuMhz"]      = getCpuFrequencyMhz();
 
