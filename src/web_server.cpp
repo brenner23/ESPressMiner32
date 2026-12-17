@@ -96,6 +96,9 @@ static void handle_stats()
     doc["showWave"]    = SHOW_WAVE_ERRORS ? true : false;          // Dashboard: Wellen-Teil anzeigen?
     doc["heap"]        = ESP.getFreeHeap();
     doc["version"]     = MINER_NAME " v" MINER_VERSION;
+    doc["mode"]        = g_photoframe ? "photoframe" : "mining";   // d43: Betriebsart
+    doc["mining"]      = !g_photoframe;
+    doc["cpuMhz"]      = getCpuFrequencyMhz();
 
     // Verlauf in zeitlicher Reihenfolge (aelteste zuerst)
     JsonArray h = doc["history"].to<JsonArray>();
@@ -552,6 +555,27 @@ void web_task(void*)
         String out;
         serializeJson(d, out);
         s_server.send(200, "application/json", out);
+    });
+    // d43: Betriebsart Mining <-> Photoframe. GET {"mining":true,"mode":"mining"}; POST {"mining":false} (oder {"an":false})
+    // speichert im NVS und startet neu, wenn sich etwas aendert (Hash-Schleife ist auf 240 MHz kalibriert).
+    s_server.on("/api/mining", HTTP_GET, [] {
+        String out = String("{\"mining\":") + (g_photoframe ? "false" : "true") + ",\"mode\":\"" + (g_photoframe ? "photoframe" : "mining") + "\"}";
+        s_server.sendHeader("Cache-Control", "no-store");
+        s_server.send(200, "application/json", out);
+    });
+    s_server.on("/api/mining", HTTP_POST, [] {
+        JsonDocument j;
+        if (deserializeJson(j, s_server.arg("plain"))) { s_server.send(400, "text/plain", "Invalid JSON"); return; }
+        JsonVariant v = j["mining"].is<bool>() ? j["mining"] : j["an"];
+        if (!v.is<bool>()) { s_server.send(400, "text/plain", "Send {\"mining\":true|false}"); return; }
+        const bool on = v.as<bool>();
+        if (on == !g_photoframe) { s_server.send(200, "text/plain", on ? "Already mining" : "Already photoframe"); return; }
+        settings_save_mining(on);
+        s_server.send(200, "text/plain", on ? "Mining mode - restarting ..." : "Photoframe mode - restarting ...");
+        Serial.printf("[Mode] switching to %s - restarting\n", on ? "MINING" : "PHOTOFRAME");
+        handover::forget();      // vom Nutzer gewollt -> kein Neustart-Zaehler
+        vTaskDelay(pdMS_TO_TICKS(500));
+        ESP.restart();
     });
     s_server.on("/api/display", HTTP_POST, [] {
         JsonDocument j;

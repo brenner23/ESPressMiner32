@@ -202,3 +202,23 @@ void settings_save_fold(uint16_t bits)
         p.end();
     }
 }
+
+// d43: Betriebsart - true = Mining (Standard), false = Photoframe (nur Bildmonitor, kein Pool, Takt runter).
+// Wird beim Start gelesen; Umschalten = speichern + Neustart (Hash-Schleife ist auf 240 MHz kalibriert).
+bool settings_mining()
+{
+    Preferences p;
+    p.begin(NVS_NAMESPACE, true);
+    const bool m = p.getBool("mining", true);
+    p.end();
+    return m;
+}
+
+void settings_save_mining(bool on)
+{
+    Preferences p;
+    if (p.begin(NVS_NAMESPACE, false)) {
+        p.putBool("mining", on);
+        p.end();
+    }
+}

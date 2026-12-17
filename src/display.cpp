@@ -772,7 +772,7 @@ static int update_clock()
     // oben links: kH/s ohne Nachkomma (abgeschnitten) + kleine Einheit in Archivo;
     // d41 (User 13.12.): Einheit per Schalter "Clock: top left" weg (ckLeft 1 = nur Zahl wie Bild-Einblendung), ab Werk an
     snprintf(b, sizeof(b), "%lu", (unsigned long)g_stats.khCurrent);
-    {
+    if (!g_photoframe) {                                 // d43: Photoframe - oben links keine kH/s
         const size_t oldLen = strchr(K_HASH.last, '@') ? (size_t)(strchr(K_HASH.last, '@') - K_HASH.last) : 0;
         if (mono_diff(K_HASH, b, &DSEG7B12pt7b, 13, 25, C_GREEN)) {
             if (!s_cfg.ckLeft && oldLen != strlen(b))   // Einheit nur neu, wenn sich die Stellenzahl aendert
@@ -790,7 +790,7 @@ static int update_clock()
             put(b, &DSEG7B12pt7b, s_w - 13 - w, 25, C_ACCENT);
             n++;
         }
-    } else {
+    } else if (!g_photoframe) {                          // d43: Photoframe - keine Bloecke
         snprintf(b, sizeof(b), "%lu", (unsigned long)g_stats.blocksFound);
         if (mono_diff(K_RIGHT, b, &DSEG7B12pt7b, s_w - 13 - gfx_width(b, &DSEG7B12pt7b), 25, C_ACCENT)) n++;
     }
@@ -821,7 +821,7 @@ static int update_clock()
     if (ck_changed(K_VER, v.c_str())) { put(v.c_str(), &ArchivoNB10pt7b, 13, s_h - 11, C_MUTED); n++; }
     // unten rechts: IP oder Pool
     const int16_t maxW = s_w - 26 - gfx_width(v.c_str(), &ArchivoNB10pt7b) - 12;
-    if (s_cfg.ckBottom == 1) ck_pool(b, sizeof(b), &ArchivoNB10pt7b, maxW);
+    if (s_cfg.ckBottom == 1 && !g_photoframe) ck_pool(b, sizeof(b), &ArchivoNB10pt7b, maxW);   // d43: Photoframe hat keinen Pool
     else strlcpy(b, WiFi.localIP().toString().c_str(), sizeof(b));
     if (ck_changed(K_BOT, b)) { put(b, &ArchivoNB10pt7b, s_w - 13 - gfx_width(b, &ArchivoNB10pt7b), s_h - 11, C_MUTED); n++; }
     return n;
@@ -928,7 +928,11 @@ static void dir_flip()                                    // d28: Richtung wechs
 static void page_toggle(int dir = 1)
 {
     const int n = 2 + pic_count();                       // Dashboard, Uhr, Bilder
-    s_bootPage = -1; s_cfg.page = (uint8_t)(((int)s_cfg.page + dir + n) % n);
+    s_bootPage = -1;
+    if (g_photoframe) {                                  // d43: Photoframe ohne Dashboard - Uhr, Bild 1, Bild 2 ...
+        const int m = n - 1, i = s_cfg.page ? s_cfg.page - 1 : 0;
+        s_cfg.page = (uint8_t)(1 + (i + dir + m) % m);
+    } else s_cfg.page = (uint8_t)(((int)s_cfg.page + dir + n) % n);
     s_nrDir = dir < 0 ? -1 : 1; cfg_save();
     // d34 (User: „unter 0 erst zaehlen, beim Loslassen Uhr/Dashboard zeigen“): schwarzer Grund + Nummer,
     // die Seite selbst (Dashboard -1, Uhr 0, Bild) kommt erst 2 s nach dem letzten Tippen
@@ -1179,6 +1183,10 @@ static bool pic_fetch(int idx)
     if (!u.startsWith("http://")) { pic_fail("Only http://", "URLs possible", "no https on the miner"); return false; }
     u.trim();
     if (u.indexOf(' ') >= 0) { pic_fail("Link has a space", "one URL per field", "server would answer 400"); return false; }   // D22
+    if (g_photoframe) {                                  // d43: Photoframe - kein Platz fuer Miner-Kaesten, Bild ganz nutzen
+        int k = u.indexOf("nm=1");
+        if (k > 0 && (u[k - 1] == '?' || u[k - 1] == '&') && (k + 4 == (int)u.length() || u[k + 4] == '&')) u.setCharAt(k + 3, '0');
+    }
     // Cache-Buster wie MiniTV (?t= / &t=)
     const char last = u[u.length() - 1];
     u += (last == '?' || last == '&') ? "t=" : (u.indexOf('?') >= 0 ? "&t=" : "?t=");
@@ -1385,6 +1393,7 @@ static void ov_text40(int16_t x0, const char* s, uint16_t col)
 
 static void pic_overlay(bool force)
 {
+    if (g_photoframe) return;                                       // d43: Photoframe - Bild auf voller Flaeche, keine Einblendung
     if (!s_picOv && !s_picBlk && !s_picClk && !s_picBest) return;   // d39: vier Felder einzeln (picOv = kH/s oben links)
     // d39 (User 12.12.): EIN Standard fuer alle Bilder auf dem CYD - die Sonderregel "240er-Bild -> beschriftete Kaesten
     // im Rand" ist raus. Oben links kH/s, oben rechts Bloecke, je fester 40-px-Kasten (= schwarzer Rand eines 240er-Bildes,
@@ -1442,7 +1451,7 @@ static void pic_tick()
 {
     if (s_cfg.page < 2) return;
     const int idx = pic_index_for_page(s_cfg.page);
-    if (idx < 0) { s_cfg.page = 0; s_redraw = true; return; }
+    if (idx < 0) { s_cfg.page = g_photoframe ? 1 : 0; s_redraw = true; return; }
     if (s_picNext && (int32_t)(millis() - s_picNext) < 0) return;
     // d20 (User 19.11.): Abruf im Takt der Uhr - naechstes Vielfaches von picSec nach NTP-Zeit (10 s -> :00/:10/:20 …,
     // 30 s -> :00/:30, 60 s -> :00), +1,2 s Versatz fuer den Server (malt die Uhr zur vollen Minute). Ohne NTP wie bisher.
@@ -1452,7 +1461,8 @@ static void pic_tick()
     if (okL) pic_overlay(s_ovBoxN == 0);          // d14: Kaesten ausgespart -> nur bei neuer Zahl neu
 }
 
-static void draw_page() { if (s_cfg.page == 1) draw_clock_frame(); else if (s_cfg.page >= 2) draw_pic_frame(); else draw_frame();
+static void draw_page() { if (g_photoframe && s_cfg.page == 0) s_cfg.page = 1;   // d43: kein Dashboard im Photoframe
+    if (s_cfg.page == 1) draw_clock_frame(); else if (s_cfg.page >= 2) draw_pic_frame(); else draw_frame();
                           if (s_nrNext) nr_show(); }   // d30: auch Dashboard (-1) und Uhr (0)
 
 // d19 "Forgot login" (User 18.11.): Code gross auf dem Display -> nur wer vor dem Geraet steht, kann den Login loeschen.
@@ -1560,11 +1570,13 @@ static void display_task(void*)
     configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.google.com");
 
     // Startbild: auf den Pool warten (max. 20 s), dann Dashboard
-    display_progress(85, "pool connecting");
-    for (int i = 0; i < 200 && !g_stats.poolAuthorized; i++) vTaskDelay(pdMS_TO_TICKS(100));
+    if (!g_photoframe) {                                 // d43: Photoframe wartet nicht auf einen Pool
+        display_progress(85, "pool connecting");
+        for (int i = 0; i < 200 && !g_stats.poolAuthorized; i++) vTaskDelay(pdMS_TO_TICKS(100));
+    }
     {   // IP 3 s stehen lassen (User: "damit ich weiss, welche IP")
         char line[48];
-        snprintf(line, sizeof(line), "%s  %s", g_stats.poolAuthorized ? "pool OK" : "no pool yet",
+        snprintf(line, sizeof(line), "%s  %s", g_photoframe ? "photoframe" : g_stats.poolAuthorized ? "pool OK" : "no pool yet",
                  WiFi.localIP().toString().c_str());
         display_progress(100, line);
     }
@@ -1572,7 +1584,8 @@ static void display_task(void*)
 #if defined(BOARD_CYD)
     pinMode(CYD_TOUCH_IRQ, INPUT);
 #endif
-    if (s_cfg.page) { s_bootPage = s_cfg.page; s_bootAt = millis(); s_cfg.page = 0; }   // erst Dashboard (d13)
+    if (g_photoframe) { if (!s_cfg.page || (s_cfg.page >= 2 && pic_index_for_page(s_cfg.page) < 0)) s_cfg.page = 1; }   // d43: gleich die gemerkte Seite
+    else if (s_cfg.page) { s_bootPage = s_cfg.page; s_bootAt = millis(); s_cfg.page = 0; }   // erst Dashboard (d13)
     draw_page();
 
     uint32_t lastLog = millis(), nextUpd = 0;
@@ -1782,7 +1795,8 @@ const char* display_cfg_set(JsonDocument& j)
     if (j["picRk"].is<bool>())   { s_picRk   = j["picRk"];   flagsChanged = true; }
     if (flagsChanged && !picsChanged) pics_save();
     if (j["reload"].is<bool>() && j["reload"]) s_picNext = 0;   // d36: Knopf "neu laden" im Bildwaehler
-    if (picsChanged) { pics_save(); s_picNext = 0; if (c.page >= 2 && pic_index_for_page(c.page) < 0) c.page = 0; }
+    if (picsChanged) { pics_save(); s_picNext = 0; if (c.page >= 2 && pic_index_for_page(c.page) < 0) c.page = g_photoframe ? 1 : 0; }
+    if (g_photoframe && c.page == 0) c.page = 1;           // d43: Photoframe hat kein Dashboard
     const bool redraw = c.design != s_cfg.design || c.page != s_cfg.page ||
                         c.ckRight != s_cfg.ckRight || c.ckBottom != s_cfg.ckBottom ||
                         c.ckLeft != s_cfg.ckLeft;

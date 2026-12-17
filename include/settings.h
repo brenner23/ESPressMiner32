@@ -33,6 +33,10 @@ void        settings_clear();
 // Auf-/Zuklapp-Zustand der Abschnitte in den Settings (Bit i = Abschnitt i offen, 0xFFFF = Standard)
 uint16_t    settings_fold();
 void        settings_save_fold(uint16_t bits);
+// d43: Betriebsart Mining (true, Standard) oder Photoframe (false); wirkt nach Neustart
+bool        settings_mining();
+void        settings_save_mining(bool on);
+extern bool g_photoframe;   // d43: true = laeuft als Bildmonitor (beim Start aus settings_mining() gesetzt)
 
 // Uebernimmt Felder aus JSON (Format wie /api/config). Ein leeres "wifiPass"
 // laesst das bisherige Passwort unveraendert.

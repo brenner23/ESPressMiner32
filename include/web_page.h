@@ -119,6 +119,7 @@ border-radius:8px;padding:9px 10px;font-size:14px}
 .rk .kn button.ok{border-color:var(--accent);color:var(--accent)}
 .drag-handle{cursor:grab;color:var(--dim);font-size:16px;padding:0 6px;user-select:none;font-style:normal}.drag-handle:hover{color:var(--accent)}
 .dragging{opacity:.4}.fld.drag-over{border-top:2px solid #ffff00}.pg.drag-over{border-top-color:#ffff00}.pg{position:relative}.pg .drag-handle{position:absolute;top:6px;left:4px}
+body.pf .mine{display:none!important}body:not(.pf) .pf{display:none!important}   /* d43: Photoframe-Modus versteckt den Miner */
 .rk .kn button.del{margin-right:auto;border-color:var(--red);color:var(--red)}
 </style></head><body>
 <div class="top">
@@ -126,13 +127,19 @@ border-radius:8px;padding:9px 10px;font-size:14px}
  <button class="gear" id="picbtn" style="right:120px;display:none" onclick="openPics()" title="Picture pages: tap the display to page through Dashboard, Clock and these pictures">&#128444; Pictures</button>
  <button class="gear" onclick="openCfg()">&#9881; Settings</button>
 </div>
-<div class="grid">
+<div class="grid mine">
  <div class="card"><div class="lbl">Hashrate</div><div class="val" id="hr">-</div><div class="sub">kH/s &middot; &Oslash; <span id="avg">-</span></div></div>
  <div class="card"><div class="lbl">Shares (R/A)</div><div class="val" id="sh">-</div><div class="sub" id="shsub">-</div><div class="sub" id="shsub2" style="margin-top:3px;opacity:.85"></div></div>
  <div class="card"><div class="lbl">Best difficulty</div><div class="val" id="best">-</div><div class="sub" id="bestsub">since start</div></div>
  <div class="card"><div class="lbl">Uptime</div><div class="val" id="up">-</div><div class="sub" id="tot">-</div></div>
 </div>
-<div class="wide"><div class="lbl">Hashrate history (10 min)</div><canvas id="cv"></canvas></div>
+<div class="grid pf">
+ <div class="card"><div class="lbl">Screen</div><div class="val" id="k_mode">-</div><div class="sub" id="k_modes">-</div></div>
+ <div class="card"><div class="lbl">Picture</div><div class="val" id="k_pic">-</div><div class="sub" id="k_pics">-</div></div>
+ <div class="card"><div class="lbl">Brightness</div><div class="val" id="k_bri">-</div><div class="sub" id="k_bris">-</div></div>
+ <div class="card"><div class="lbl">Uptime</div><div class="val" id="k_upt">-</div><div class="sub" id="k_ups">-</div></div>
+</div>
+<div class="wide mine"><div class="lbl">Hashrate history (10 min)</div><canvas id="cv"></canvas></div>
 <div class="wide" id="fbox" style="display:none">
  <div class="lbl">Show on the display</div>
  <div class="pick"><button type="button" title="Previous" onclick="step(-1)">&#9664;</button><select id="f_dd" onchange="go(parseInt(this.value))"></select><button type="button" title="Next" onclick="step(1)">&#9654;</button><button type="button" title="Reload the picture now" onclick="dPost({reload:true})">&#8635;</button></div>
@@ -140,15 +147,18 @@ border-radius:8px;padding:9px 10px;font-size:14px}
  <div class="sel" id="f_sel" style="margin-top:14px"></div>
 </div>
 <div class="wide"><table>
- <tr><td>Pool (<span id="pname">-</span>)</td><td><span class="dot" id="pd"></span><span id="pool">-</span> <button id="swbtn" class="swbtn" style="display:none" onclick="switchPool()" title="Swap Primary and Secondary Pool - saved permanently, no restart">&#8645; Swap pools (saved)</button></td></tr>
- <tr><td>Worker</td><td id="user">-</td></tr>
- <tr><td>Pool difficulty</td><td id="pdiff">-</td></tr>
- <tr><td>Network difficulty</td><td id="ndiff">-</td></tr>
- <tr><td>Blocks found</td><td id="blk">-</td></tr>
- <tr><td>Operating time (total)</td><td id="optime">-</td></tr>
+ <tr class="mine"><td>Pool (<span id="pname">-</span>)</td><td><span class="dot" id="pd"></span><span id="pool">-</span> <button id="swbtn" class="swbtn" style="display:none" onclick="switchPool()" title="Swap Primary and Secondary Pool - saved permanently, no restart">&#8645; Swap pools (saved)</button></td></tr>
+ <tr class="mine"><td>Worker</td><td id="user">-</td></tr>
+ <tr class="mine"><td>Pool difficulty</td><td id="pdiff">-</td></tr>
+ <tr class="mine"><td>Network difficulty</td><td id="ndiff">-</td></tr>
+ <tr class="mine"><td>Blocks found</td><td id="blk">-</td></tr>
+ <tr class="mine"><td>Operating time (total)</td><td id="optime">-</td></tr>
+ <tr class="pf"><td>Picture link</td><td id="p_url" style="word-break:break-all">-</td></tr>
  <tr><td>Wi-Fi</td><td id="wifi">-</td></tr>
  <tr><td>Chip temperature (rough)</td><td id="ctemp">-</td></tr>
  <tr><td>Free memory</td><td id="heap">-</td></tr>
+ <tr class="pf"><td>Uptime</td><td id="k_up">-</td></tr>
+ <tr class="pf"><td>Last restart</td><td id="i_reset">-</td></tr>
  <tr><td>Firmware</td><td id="ver">-</td></tr>
  <tr><td>Project</td><td><a href="https://github.com/brenner23/ESPressMiner32" target="_blank" rel="noopener" style="color:inherit">GitHub</a></td></tr>
 </table></div>
@@ -160,7 +170,7 @@ border-radius:8px;padding:9px 10px;font-size:14px}
   Format: 240&times;240 RGB565 (CYD landscape also 320&times;240), <b>http://</b> only, without <code>png=1</code>.</p>
   <div id="piclist"></div>
   <div class="fld"><label for="p_sec">Reload the picture on screen every N seconds (5 &ndash; 3600, in step with the clock: 5/10/15/20/30/60 start at second 0)</label><input id="p_sec" type="number" min="5" max="3600" value="60"></div>
-  <div class="fld"><div style="font-size:14px;margin-bottom:6px">Show on the pictures (as on the display):</div>
+  <div class="fld mine"><div style="font-size:14px;margin-bottom:6px">Show on the pictures (as on the display):</div>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;border:1px solid var(--ibd);border-radius:8px;padding:8px 10px">
   <label class="tog" style="flex-direction:row-reverse;justify-content:flex-end;gap:8px">Hashrate<input type="checkbox" id="p_ov"><span class="sw2"></span></label>
   <label class="tog" style="justify-content:flex-end;gap:8px">Blocks<input type="checkbox" id="p_blk"><span class="sw2"></span></label>
@@ -168,7 +178,7 @@ border-radius:8px;padding:9px 10px;font-size:14px}
   <label class="tog" style="flex-direction:row-reverse;justify-content:flex-end;gap:8px">Time<input type="checkbox" id="p_clk"><span class="sw2"></span></label>
   <label class="tog" style="justify-content:flex-end;gap:8px">Best<input type="checkbox" id="p_best"><span class="sw2"></span></label>
   </div></div>
-  <div class="fld"><label class="tog">Picture picker on the dashboard (previews, only if pictures are set)<input type="checkbox" id="p_dash"><span class="sw2"></span></label></div>
+  <div class="fld mine"><label class="tog">Picture picker on the dashboard (previews, only if pictures are set)<input type="checkbox" id="p_dash"><span class="sw2"></span></label></div>
   <div class="fld"><label class="tog">Right click on a picture tile: adjust the link (time range, format &hellip;)<input type="checkbox" id="p_rk"><span class="sw2"></span></label></div>
   <div class="dstat" id="pstat"></div>
  </div>
@@ -210,14 +220,14 @@ border-radius:8px;padding:9px 10px;font-size:14px}
    <div style="text-align:center;margin-top:10px"><button type="button" class="swbtn" onclick="saveWifi2()" title="Save Wi-Fi 2 only - no restart (Enter in the fields does the same)">&#128190; Save Wi-Fi 2</button> <span class="msg" id="w2msg"></span></div>
    <div style="text-align:center;margin-top:10px"><button type="button" class="swbtn" onclick="swapWifi()" title="Wi-Fi 2 becomes Wi-Fi 1 and vice versa - saved permanently, connection stays">&#8645; Swap Wi-Fi 1 &amp; 2 (saved)</button></div>
   </div>
-  <div class="sec">
+  <div class="sec mine">
    <div class="sec-h">Primary Pool</div>
    <div class="fld"><label for="p0url">Pool address</label><input id="p0url" placeholder="stratum+tcp://host:port  (empty = Wi-Fi only, no mining yet)"></div>
    <div class="fld"><label for="p0user">Wallet address</label><input id="p0user"></div>
    <div class="fld"><label for="p0pass">Pool password</label><input id="p0pass"></div>
    <div style="text-align:center;margin-top:10px"><button type="button" class="swbtn" onclick="switchPool()" title="Swap Primary and Secondary Pool - saved permanently, no restart">&#8645; Swap pools (saved)</button></div>
   </div>
-  <div class="sec">
+  <div class="sec mine">
    <div class="sec-h">Secondary Pool (optional)</div>
    <div class="fld"><label for="p1url">Pool address</label><input id="p1url" placeholder="empty = no secondary pool"></div>
    <div class="fld"><label for="p1user">Wallet address</label><input id="p1user"></div>
@@ -236,11 +246,11 @@ border-radius:8px;padding:9px 10px;font-size:14px}
    <div class="fld"><label for="lg_pw">Password (empty = keep the old one)</label><input id="lg_pw" type="password" maxlength="64" autocomplete="new-password"></div>
    <div style="text-align:center;margin-top:10px"><button type="button" class="swbtn" onclick="saveLogin()">&#128274; Save login</button> <button type="button" class="swbtn" onclick="delLogin()">&#10006; Delete login</button> <span class="msg" id="lgmsg"></span></div>
   </div>
-  <div class="sec">
+  <div class="sec mine">
    <div class="sec-h">Pool switching</div>
    <div class="fld"><label for="c_altmin">Alternate automatically every N minutes &nbsp;(0 = off, switch on failure only)</label><input id="c_altmin" type="number" min="0" max="1440" value="0"></div>
   </div>
-  <div class="sec">
+  <div class="sec mine">
    <div class="sec-h">Statistics</div>
    <div class="fld" style="display:flex;align-items:center;gap:8px"><label class="tog" style="flex:1">Keep highest difficulty (also after power loss)<input type="checkbox" id="c_keep" onchange="pSave({keepBest:this.checked})"><span class="sw2"></span></label><button type="button" class="swbtn" style="padding:4px 10px" title="Reset highest difficulty to 0" onclick="if(confirm('Reset highest difficulty to 0?'))pSave({resetBest:true})">&#10005;</button></div>
    <div class="fld">
@@ -251,9 +261,9 @@ border-radius:8px;padding:9px 10px;font-size:14px}
    <div class="sec-h">Display <span id="dboard" style="color:var(--dim);font-weight:500;text-transform:none"></span></div>
    <p class="dstat" style="margin:2px 0 6px">Changes here apply immediately (no restart).</p>
    <div class="fld"><label>Screen (also: tap the display)</label><div class="seg" id="d_page"></div></div>
-   <div class="fld"><label>Clock: top left</label><div class="seg" id="d_ckl"></div></div>
+   <div class="fld mine"><label>Clock: top left</label><div class="seg" id="d_ckl"></div></div>
    <div class="fld"><label>Clock: top right</label><div class="seg" id="d_ckr"></div></div>
-   <div class="fld"><label>Clock: bottom right</label><div class="seg" id="d_ckb"></div></div>
+   <div class="fld mine"><label>Clock: bottom right</label><div class="seg" id="d_ckb"></div></div>
    <div class="fld" id="d_tchf" style="display:none"><label>Touch sensor (NM-TV): pin</label><div class="seg" id="d_tch"></div>
     <div style="margin-top:8px"><button type="button" class="swbtn" onclick="dSave({touchCal:true});setTimeout(()=>dLoad(true),5600)" title="Press, then keep a finger on the sensor for 5 seconds">&#9757; Calibrate touch (hold finger 5 s)</button></div>
     <div class="dstat" style="margin-top:4px" id="d_tchv"></div></div>
@@ -277,6 +287,7 @@ border-radius:8px;padding:9px 10px;font-size:14px}
  </div>
  <div class="mfoot">
   <span class="msg" id="cmsg"></span>
+  <button class="btn cancel" id="cmode" style="margin-right:auto" onclick="toggleMode()" title="Switch between mining and picture-only mode (restarts)">&#128444; Photoframe mode</button>
   <button class="btn cancel" id="ccancel" onclick="closeCfg()">Cancel</button>
   <button class="btn save" id="csave" onclick="saveCfg()">Save &amp; restart</button>
  </div>
@@ -322,9 +333,9 @@ function dSlider(id,key){const el=$(id),v=$(id+'v');
 async function dLoad(statusOnly){let d;try{const r=await fetch('/api/display');if(!r.ok)return;d=await r.json()}catch(e){return}
  $('dsec').style.display='';$('picbtn').style.display='';$('dstat').textContent=d.status+' · display now '+d.nowBri+' %';
  $('d_night').style.opacity=d.nightOn?1:.45;
- {const n=['Dashboard','Clock'];(d.pics||[]).forEach((u,i)=>{if(u)n.push('Pic '+(i+1))});dSeg('d_page','page',d.page,n)}
+ {const n=['Dashboard','Clock'];(d.pics||[]).forEach((u,i)=>{if(u)n.push('Pic '+(i+1))});dSeg('d_page','page',d.page,n);if(PF&&$('d_page').firstChild)$('d_page').firstChild.style.display='none'}   // d43: Photoframe ohne Dashboard
  dSeg('d_ckl','ckLeft',d.ckLeft,['Number + kH/s','Number only']);
- dSeg('d_ckr','ckRight',d.ckRight,['Blocks','Dollar']);
+ dSeg('d_ckr','ckRight',d.ckRight,PF?['Empty','Dollar']:['Blocks','Dollar']);
  dSeg('d_ckb','ckBottom',d.ckBottom,['IP address','Pool']);
  if(d.touch){$('d_tchf').style.display='';const pins=[-1,27,32,33];
   $('d_tch').innerHTML=pins.map(p=>'<button type="button" class="'+(p===d.touchPin?'act':'')+'" onclick="dSave({touchPin:'+p+'})">'+(p<0?'Off':p)+'</button>').join('');
@@ -398,6 +409,7 @@ async function dPost(o){const fm=$('f_msg');try{const r=await fetch('/api/displa
 // Seiten wie am Display: 0 Dashboard, 1 Uhr, 2.. = n-te belegte Bild-URL
 function pages(){const P=[{p:0,cv:'dash',i:'⛏',t:'Dashboard',sub:'hashrate, shares'},{p:1,cv:'clock',i:'\u{1F552}',t:'Clock',sub:'time, '+(D.ckRight?'dollar':'blocks')}];
  let n=0;(D.pics||[]).forEach((u,i)=>{if(u){P.push({p:2+n,slot:i,i:String(i+1),img:thumb(u),t:lab(u),sub:'Picture '+(i+1)});n++}});
+ if(PF)P.splice(0,1);   // d43: Photoframe hat kein Dashboard
  P.forEach(x=>x.act=x.p===D.page);PP=P;return P}
 function go(i){const x=PP[i];if(x)dPost({page:x.p})}
 function tDs(e,i){DSRC=PP[i].slot;e.currentTarget.classList.add('dragging');e.dataTransfer.effectAllowed='move'}
@@ -413,7 +425,7 @@ function prv(c,k){const g=c.getContext('2d'),W=c.width,H=c.height,ds=DESIGNS[D.d
   g.fillStyle=ds[3];g.font='600 18px sans-serif';g.fillText((LS.rejected|0)+'/'+(LS.accepted|0)+' shares',W/2,196)}
  else{const d=new Date();g.fillStyle=ds[3];g.font='700 76px sans-serif';g.fillText(p(d.getHours())+':'+p(d.getMinutes()),W/2,H/2-12);
   g.fillStyle=ds[5];g.font='600 20px sans-serif';g.fillText(p(d.getDate())+'.'+p(d.getMonth()+1)+'.'+d.getFullYear(),W/2,H/2+52)}}
-function front(){const has=(D.pics||[]).some(u=>u);$('fbox').style.display=D.picDash&&has?'':'none';if(!D.picDash||!has)return;
+function front(){const has=(D.pics||[]).some(u=>u),on=D.picDash||PF;$('fbox').style.display=on&&has?'':'none';if(!on||!has)return;   // d43: im Photoframe immer
  const P=pages(),cur=P.find(x=>x.act)||{},cw=fWide()?320:240;
  $('f_dd').innerHTML=P.map((x,i)=>'<option value="'+i+'"'+(x.act?' selected':'')+'>'+esc(x.t+' · '+x.sub)+'</option>').join('');
  const key=P.map(x=>x.t+x.sub+(x.img||'')).join('|')+D.picRk+cw;
@@ -555,7 +567,21 @@ function draw(h){lastHist=h;const c=$('cv'),r=devicePixelRatio||1,w=c.clientWidt
  x.beginPath();h.forEach((v,i)=>{const px=40+(w-40)*i/(h.length-1),py=H-18-(H-26)*v/mx;i?x.lineTo(px,py):x.moveTo(px,py)});
  x.strokeStyle=acc;x.lineWidth=2;x.stroke();x.lineTo(w,H-18);x.lineTo(40,H-18);x.closePath();
  x.fillStyle=acc+'22';x.fill()}
-async function tick(){try{const s=await(await fetch('/api/stats')).json();LS=s;if($('fbox').style.display!=='none'){if(++fN%4===0)fLoad();else $('f_sel').querySelectorAll('canvas').forEach(c=>prv(c,c.dataset.k))}
+// d43: Betriebsart - Photoframe versteckt den ganzen Miner (Klasse mine), zeigt die Bildmonitor-Teile (Klasse pf) wie MiniTV
+let PF=false;
+function pfFill(s){if(!PF)return;const n=(D.pics||[]).filter(u=>u).length,P=pages(),cur=P.find(x=>x.act)||{},pm=D.page>=2;
+ $('k_mode').textContent=pm&&cur.slot!=null?'Pic '+(cur.slot+1):(cur.t||'-');$('k_modes').textContent='reload every '+(D.picSec||60)+' s';
+ $('k_pic').textContent=n?(pm?(D.page-1)+' / '+n:'- / '+n):'-';
+ $('k_pics').innerHTML=!pm?'not on screen':(D.picMsg&&!/ OK$/.test(D.picMsg)?'<span style="color:var(--red)">'+esc(D.picMsg)+'</span>':'<span style="color:var(--green)">OK</span>');
+ $('k_bri').textContent=(D.nowBri!=null?D.nowBri:'-')+' %';$('k_bris').textContent=D.hasLdr?(D.autoLight?'auto light':'auto light off'):'fixed';
+ $('k_upt').textContent=fu(s.uptime);$('k_ups').textContent=s.ip+' · '+s.hostname;$('k_up').textContent=fu(s.uptime)+' · '+s.ip+' · '+s.hostname;
+ $('i_reset').textContent=s.resetReason||'-';$('p_url').textContent=pm?((D.pics||[]).filter(u=>u)[D.page-2]||'-'):'-'}
+async function toggleMode(){const to=PF;   // PF an -> zurueck zum Mining
+ if(!confirm(to?'Switch to MINING mode?\nThe device restarts and mines again.':'Switch to PHOTOFRAME mode?\nMining and pool stop, the device restarts as a picture monitor (cooler, less power).\nPictures and all settings stay.'))return;
+ const m=$('cmsg');m.className='msg';m.textContent='Switching ...';
+ try{const r=await fetch('/api/mining',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mining:to})});m.textContent=await r.text();if(r.ok)waitBack()}catch(e){m.textContent='No connection'}}
+async function tick(){try{const s=await(await fetch('/api/stats')).json();LS=s;
+ if(PF!==(s.mode==='photoframe')){PF=s.mode==='photoframe';document.body.classList.toggle('pf',PF);$('cmode').innerHTML=PF?'&#9935; Mining mode':'&#128444; Photoframe mode';TKEY='';fLoad()}if($('fbox').style.display!=='none'){if(++fN%4===0)fLoad();else $('f_sel').querySelectorAll('canvas').forEach(c=>prv(c,c.dataset.k))}
  if(s.minerName){$('mn').textContent=s.minerName;document.title=s.minerName}
  $('hr').textContent=s.hashrate.toFixed(1);$('avg').textContent=s.average.toFixed(1);
  const tot=s.accepted+s.rejected;$('sh').textContent=s.rejected+'/'+s.accepted+'/'+(tot?s.accepted*100/tot:100).toFixed(1)+'%';
@@ -571,6 +597,6 @@ async function tick(){try{const s=await(await fetch('/api/stats')).json();LS=s;i
  $('pdiff').textContent=fd(s.poolDiff);$('ndiff').textContent=fd(s.netDiff);$('blk').textContent=s.blocks;
  $('wifi').textContent=(s.wifiNet==2?'Wi-Fi 2 · ':'')+s.ip+' · '+s.rssi+' dBm';$('wifi').title=s.ssid||'';
  $('ctemp').textContent=(s.chipTemp?s.chipTemp.toFixed(1)+' °C':'-')+(s.thermalLevel?' · '+s.thermal:'');$('heap').textContent=(s.heap/1024).toFixed(1)+' KB';
- $('ver').textContent=s.version;draw(s.history);if(s.portal&&!portal){portal=true;openCfg()}}catch(e){$('pd').className='dot'}}
+ $('ver').textContent=s.version;pfFill(s);if(!PF)draw(s.history);if(s.portal&&!portal){portal=true;openCfg()}}catch(e){$('pd').className='dot'}}
 tick();setInterval(tick,3000);addEventListener('resize',()=>{if(lastHist.length)draw(lastHist)});
 </script></body></html>)rawliteral";

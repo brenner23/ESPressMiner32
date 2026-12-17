@@ -23,6 +23,7 @@
 #include "display.h"
 
 static StratumClient g_stratum;
+bool g_photoframe = false;      // d43: Betriebsart Photoframe (aus NVS, beim Start gesetzt)
 
 #if HW_LOOP_TEST
 // Reihenfolge: A = v2 schnell (Referenz), dann B..G (siehe hw_scan_v2.S)
@@ -266,7 +267,8 @@ void setup()
 {
     Serial.begin(115200);
     delay(200);
-    setCpuFrequencyMhz(240);
+    g_photoframe = !settings_mining();   // d43: Photoframe = nur Bildmonitor, kein Mining
+    setCpuFrequencyMhz(g_photoframe ? 80 : 240);   // d43: 80 MHz kuehler + sparsamer (APB bleibt 80 MHz -> SPI/Display unveraendert)
 
     Serial.println();
     Serial.println("==============================================");
@@ -299,6 +301,7 @@ void setup()
     display_progress(15, "self-test");
     serial_config_start();      // Konfiguration per serieller Konsole ist immer moeglich
 
+    if (!g_photoframe) {                 // d43: Photoframe braucht keine Hash-Schleife (kein Selbsttest, kein Benchmark)
     hw_sha_begin();
     // Master 003: zuerst die v2-Schleife (NerdMiner Modded) pruefen. Besteht sie,
     // wird die klassische Schleife nicht kalibriert (spart Startzeit).
@@ -322,6 +325,7 @@ void setup()
 #if HW_LOOP_TEST
     loop_test_prepare();
 #endif
+    } else Serial.println("[Mode] PHOTOFRAME - mining off, CPU 80 MHz, Wi-Fi modem sleep");
 
     jobs::begin();
     jobs::setDifficulty(POOL_SUGGEST_DIFFICULTY);
@@ -350,6 +354,12 @@ void setup()
 #endif
     xTaskCreatePinnedToCore(wifi_watch_task, "wifiWatch", 3072, nullptr, 1, nullptr, 0);
     diag_begin();               // nur im Test-Build (DIAG_NET) aktiv
+    if (g_photoframe) {         // d43: Bildmonitor - WLAN darf schlafen, kein Pool, keine Miner
+        WiFi.setSleep(true);
+        xTaskCreatePinnedToCore(stats_task, "stats", 4096, nullptr, 2, nullptr, 0);   // Temperatur/Betriebszeit weiter
+        display_start_task();
+        return;
+    }
     g_stratum.begin();
 
     xTaskCreatePinnedToCore(stratum_task, "stratum", 12288, nullptr, 3, nullptr, 0);
